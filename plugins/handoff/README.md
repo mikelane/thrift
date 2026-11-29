@@ -550,7 +550,7 @@ $.thrift.advise({ current: number, ceiling?: number, min?: number, max?: number,
 | Argument | Default | Meaning |
 |---|---|---|
 | `current` | none | How many workers the caller runs now. The advisor keeps no count: the caller's ramp state is its own, so nothing here has to survive a `/clear` or a restart. |
-| `ceiling` | `80` | A window at or past this `percentUsed` stops new starts. |
+| `ceiling` | `80` | A window at or past this `percentUsed` stops new starts. Capped at `100`: an exceeded `spend_limit` can read past 100, and a higher ceiling would never stop on it. |
 | `min` | `1` | The fewest workers a ramp down or an unknown reading leaves. |
 | `max` | `4` | The most workers a ramp up reaches. |
 | `step` | `1` | How far one answer moves the count. |
@@ -570,14 +570,15 @@ The advisor reads `$.session.usage().rateLimits` at the moment of the call and a
   clear.
 - **Unknown.** An empty `rateLimits` (headless sessions, and accounts that report none), or a
   reading whose last `session.measure` push is more than 5 minutes old, answers
-  `clamp(current, min, max)` with reason `unknown`. Unknown never raises the count. A non-empty reading
+  `min(current, max)` with reason `unknown`. Unknown never raises the count: a `current` below `min`
+  stays where it is, and only `max` lowers it. A non-empty reading
   with no push recorded yet (none has come, or the plugin restarted) counts as received at the first
   call that sees it, so it goes stale 5 minutes later unless a push arrives. Later calls do not
   move that time; an empty reading does not set it. The ceiling is checked first, so a stale reading over
   the ceiling still stops new starts.
 - **Ramp.** Pace below zero answers `current + step` (`ramp_up`), above zero
   `current - step` (`step_down`), and zero, or no window with a pace, holds `current` (`hold`).
-  Every answer except the ceiling's `0` is clamped to `[min, max]`, so a `current` outside the range
+  Every ramp or hold answer is clamped to `[min, max]`, so a `current` outside the range
   comes back inside it.
 
 `sampledAt` is the time of the last `session.measure` push, as an ISO 8601 string, when one has been
@@ -606,7 +607,7 @@ passed or read as a value. With `handoff` not loaded, the call throws a `TypeErr
 `Thrift*` types from `types/index.d.ts` to see `$.thrift`.
 
 If `handoff`'s own hook for the call fails, the noun answers its default,
-`{ workers: clamp(current, min, max), reason: "unknown" }`, so a failure never raises the count.
+`{ workers: min(current, max), reason: "unknown" }`, so a failure never raises the count.
 
 ### Fan-out: subagents are background work
 
@@ -668,6 +669,24 @@ A check rebuilds this line through the code that writes the log and fails if the
 | `trigger_values.leftover_strips` | Present only when greater than 0, on the records that carry `held_groups`: a `cleared` record and the `none` record that ends a handoff. How many held prompts typed at this terminal had the text Claude Code left in the box taken off their front (`five`, then `fivesix`, is held as `six`), counted over that handoff. A strip can be wrong: see the hold-time clear above. A count, never prompt text |
 
 A prompt is evaluated, and so logged, only when it names new work.
+
+#### Advise records
+
+A call to `$.thrift.advise` writes a record of its own, with `action: "advise"`. It shares `ts`,
+`session_id`, `component`, `mode` (always `active`) and `engine_version` with the table above, but
+its `trigger_values` hold only the fields below (named here without the `trigger_values.` prefix). The rows above that say "present on every record"
+(`effective_mode`, `setting`, and the rest) are for handoff evaluations, not advise records.
+`engine_version` is read when the call runs if the session start has not set it yet, and stays
+`unknown` when the read fails (the debug log says why).
+
+| Field | Values |
+|---|---|
+| `current` | The `current` argument as read: a value that was not a finite non-negative integer shows as `0` |
+| `workers` | The count the call answered |
+| `reason` | `ramp_up`, `step_down`, `hold`, `ceiling`, `ceiling_no_reset`, or `unknown` |
+| `governing_kind` | Present only when a window governed: its kind |
+| `governing_pace` | Present only when a window governed: its pace, in percentage points |
+
 
 To see whether it helped, compare `cache_read_tokens` per turn in `off` shadow records against the
 turns after a `cleared` record.

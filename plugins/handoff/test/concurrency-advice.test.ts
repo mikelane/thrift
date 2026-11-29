@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { adviseConcurrency, clampWorkers, normalizeAdviceArgs, type AdviceArgs } from '../hooks/concurrency-advice'
+import { adviseConcurrency, clampWorkers, keepWorkers, normalizeAdviceArgs, type AdviceArgs } from '../hooks/concurrency-advice'
 
 const NOW = Date.UTC(2026, 10, 1, 12, 0, 0)
 const HOUR = 60 * 60 * 1000
@@ -23,7 +23,7 @@ const sevenDay = (percentUsed: number, elapsedPercent: number) => ({
 const advise = (args: AdviceArgs, rateLimits: Parameters<typeof adviseConcurrency>[0]['rateLimits'], sampledAt?: number) =>
   adviseConcurrency({ args, rateLimits, now: NOW, sampledAt })
 
-test('It returns the clamped count with reason unknown from an empty reading', () => {
+test('It returns the count with reason unknown from an empty reading', () => {
   expect(advise({ current: 3, max: 4 }, [])).toEqual({ workers: 3, reason: 'unknown' })
 })
 
@@ -31,8 +31,17 @@ test('It returns the maximum with reason unknown when current is above it and th
   expect(advise({ current: 9, max: 4 }, [])).toEqual({ workers: 4, reason: 'unknown' })
 })
 
-test('It returns the minimum with reason unknown when current is below it and the reading is empty', () => {
-  expect(advise({ current: 0, min: 2 }, [])).toEqual({ workers: 2, reason: 'unknown' })
+test('It keeps a count below min with reason unknown and never raises it', () => {
+  expect(advise({ current: 0, min: 2 }, [])).toEqual({ workers: 0, reason: 'unknown' })
+})
+
+test('It keeps a count below min with reason unknown for a stale reading', () => {
+  expect(advise({ current: 1, min: 3 }, [fiveHour(10, 50)], NOW - 6 * MINUTE).workers).toBe(1)
+})
+
+test('It returns workers 0 and reason ceiling for a spend_limit past 100 under a ceiling argument of 150', () => {
+  const limits = [{ kind: 'spend_limit', percentUsed: 105, resetsAt: resetsIn(HOUR) }]
+  expect(advise({ current: 2, ceiling: 150 }, limits)).toEqual({ workers: 0, reason: 'ceiling' })
 })
 
 const paceCases = [
@@ -181,6 +190,7 @@ const argumentCases: Array<[string, AdviceArgs, ReturnType<typeof normalizeAdvic
   ['an infinite max', { current: 2, max: Infinity }, { current: 2, ceiling: 80, min: 1, max: 4, step: 1 }],
   ['a string step', { current: 2, step: '3' as unknown as number }, { current: 2, ceiling: 80, min: 1, max: 4, step: 1 }],
   ['a min above max', { current: 2, min: 6, max: 3 }, { current: 2, ceiling: 80, min: 3, max: 3, step: 1 }],
+  ['a ceiling above 100', { current: 2, ceiling: 150 }, { current: 2, ceiling: 100, min: 1, max: 4, step: 1 }],
   ['a zero step', { current: 2, step: 0 }, { current: 2, ceiling: 80, min: 1, max: 4, step: 0 }],
   ['no arguments at all', undefined as unknown as AdviceArgs, { current: 0, ceiling: 80, min: 1, max: 4, step: 1 }],
 ]
@@ -215,3 +225,11 @@ for (const [name, args, limit, workers] of clampedRampCases) {
     expect(advise(args, [limit]).workers).toBe(workers)
   })
 }
+
+test('It returns the count from keepWorkers when it is below max', () => {
+  expect(keepWorkers(0, 4)).toBe(0)
+})
+
+test('It returns max from keepWorkers when the count is above it', () => {
+  expect(keepWorkers(9, 4)).toBe(4)
+})

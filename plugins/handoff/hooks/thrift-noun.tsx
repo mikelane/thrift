@@ -1,17 +1,18 @@
 import type { EngineInterface, On } from 'claude-code'
 
 import type { ThriftAdvice, ThriftAdviseArgs } from '../types'
-import { adviseConcurrency, clampWorkers, normalizeAdviceArgs, type RateLimit } from './concurrency-advice'
+import { adviseConcurrency, keepWorkers, normalizeAdviceArgs, type RateLimit } from './concurrency-advice'
 import { adviseTriggerValues } from './decision-record'
 import { debug } from './engine-log'
+import { readVersion } from './lifecycle-hooks'
 import { writeAdviseRecord } from './record-writer'
 import type { SessionState } from './session-state'
 
 // What the noun answers when no hook of handoff's is above it. `$` does not exist yet when engine.create builds the noun, so
 // this cannot read the session: it answers as the advisor does for an empty reading, and never raises the count.
 export const unknownAdvice = (args: ThriftAdviseArgs | undefined): ThriftAdvice => {
-  const { current, min, max } = normalizeAdviceArgs(args)
-  return { workers: clampWorkers(current, min, max), reason: 'unknown' }
+  const { current, max } = normalizeAdviceArgs(args)
+  return { workers: keepWorkers(current, max), reason: 'unknown' }
 }
 
 async function readRateLimits($: EngineInterface): Promise<RateLimit[]> {
@@ -36,6 +37,7 @@ export function registerThriftNoun(on: On, state: SessionState): void {
     // A reading with no push seen yet (the plugin restarted, or none has come) counts as received now, so it goes stale
     // 5 minutes later if no push arrives. Later calls leave it alone.
     if (state.lastMeasureAt === undefined && rateLimits.length > 0) state.lastMeasureAt = now
+    if (state.engineVersion === 'unknown') state.engineVersion = (await readVersion($)).engineVersion
     const advice = adviseConcurrency({ args: e, rateLimits, now, sampledAt: state.lastMeasureAt })
     await writeAdviseRecord($, state, adviseTriggerValues(normalizeAdviceArgs(e).current, advice))
     return { value: advice }

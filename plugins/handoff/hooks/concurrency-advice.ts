@@ -16,6 +16,7 @@ export const DEFAULT_CEILING = 80
 export const DEFAULT_MIN = 1
 export const DEFAULT_MAX = 4
 export const DEFAULT_STEP = 1
+export const MAX_CEILING = 100
 export const STALE_AFTER_MS = 5 * 60 * 1000
 
 const FIVE_HOURS_MS = 5 * 60 * 60 * 1000
@@ -48,12 +49,16 @@ export const normalizeAdviceArgs = (args: Partial<AdviceArgs> | undefined): Sett
   const max = countOr(given.max, DEFAULT_MAX)
   return {
     current: countOr(given.current, 0),
-    ceiling: countOr(given.ceiling, DEFAULT_CEILING),
+    // An exceeded spend_limit can read past 100, so a ceiling above 100 would never stop on it.
+    ceiling: Math.min(countOr(given.ceiling, DEFAULT_CEILING), MAX_CEILING),
     min: Math.min(countOr(given.min, DEFAULT_MIN), max),
     max,
     step: countOr(given.step, DEFAULT_STEP),
   }
 }
+
+// Unknown never raises the count: a count below min stays where it is, and only max lowers it.
+export const keepWorkers = (current: number, max: number): number => Math.min(current, max)
 
 export const clampWorkers = (count: number, min: number, max: number): number => Math.max(min, Math.min(max, count))
 
@@ -103,7 +108,7 @@ export const adviseConcurrency = ({ args, rateLimits, now, sampledAt }: Input): 
   }
   const isStale = sampledAt !== undefined && now - sampledAt > STALE_AFTER_MS
   if (rateLimits.length === 0 || isStale) {
-    return { workers: clampWorkers(settled.current, settled.min, settled.max), reason: 'unknown', ...sampled }
+    return { workers: keepWorkers(settled.current, settled.max), reason: 'unknown', ...sampled }
   }
   const governing = governingOf(live, now)
   return { ...rampFrom(settled, governing), ...(governing === undefined ? {} : { governing }), ...sampled }

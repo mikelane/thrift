@@ -38,7 +38,7 @@ const advise = async ($: Parameters<typeof startSession>[0], world: World, args:
 }
 
 describe('an unknown reading never raises the count (README, API for other plugins)', () => {
-  // A coordinator's first call is current 0. The README says "Unknown never raises the count"; the answer is clamp(0, 1, 4) = 1.
+  // A coordinator's first call is current 0. Unknown never raises the count, so 0 stays 0 (it is not clamped up to min).
   test('It answers workers 0 for current 0 on an empty reading', { plugins: [CONSUMER] }, async ($, on) => {
     const world = install($, on)
     await startSession($)
@@ -62,11 +62,27 @@ describe('the advise decision record contract', () => {
     expect(lastRecord(world).engine_version).toBe('2.1.295')
   })
 
-  // The README's log table says trigger_values.effective_mode is "Present on every record".
-  test('It carries trigger_values.effective_mode on the advise record', { plugins: [CONSUMER] }, async ($, on) => {
+  test('It leaves engine_version unknown and says why when the engine version cannot be read', { plugins: [CONSUMER] }, async ($, on) => {
+    const world = install($, on)
+    world.versionThrows = true
+    await advise($, world, { current: 2 })
+    expect(lastRecord(world).engine_version).toBe('unknown')
+    expect(world.debugLines.some(line => line.startsWith('could not read the engine version: '))).toBe(true)
+  })
+
+  // The advise record is its own action with its own fields, so the handoff evaluation fields (effective_mode and the rest) are not on it.
+  test('It writes only the documented advise fields on the advise record', { plugins: [CONSUMER] }, async ($, on) => {
+    const world = install($, on)
+    world.rateLimits = [{ kind: 'five_hour', percentUsed: 20, resetsAt: new Date(world.clock.now() + 2.5 * 60 * 60 * 1000).toISOString() }]
+    await startSession($)
+    await advise($, world, { current: 2 })
+    expect(Object.keys(lastRecord(world).trigger_values).sort()).toEqual(['current', 'governing_kind', 'governing_pace', 'reason', 'workers'])
+  })
+
+  test('It writes only current, workers and reason on an advise record with no governing window', { plugins: [CONSUMER] }, async ($, on) => {
     const world = install($, on)
     await startSession($)
     await advise($, world, { current: 2 })
-    expect(lastRecord(world).trigger_values).toHaveProperty('effective_mode')
+    expect(Object.keys(lastRecord(world).trigger_values).sort()).toEqual(['current', 'reason', 'workers'])
   })
 })
