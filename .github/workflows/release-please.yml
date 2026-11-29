@@ -12,8 +12,14 @@ name: Release Please
 # with the repository variable RELEASE_APP_ID and the secret RELEASE_APP_PRIVATE_KEY of the `release`
 # environment, which is limited to the main branch.
 #
-# The workflow's own GITHUB_TOKEN gets no permissions: the App token does all the writing. The job
-# checks out and runs no repository code.
+# The workflow's own GITHUB_TOKEN gets no permissions: the App token does all the writing. The only
+# repository code the job runs is scripts/plugin-tags.sh, sparse-checked-out from the pushed
+# commit on main.
+#
+# release-please tags each release `<name>-v<version>` and that format must not change (its lookup of
+# the previous release depends on it). The Claude Code engine resolves plugin dependency ranges against
+# `<name>--v<version>`, so the last step adds that tag at the same commit. Tag creation goes through the
+# refs API with the App token (contents: write); no ruleset restricts tags.
 
 on:
   push:
@@ -48,8 +54,26 @@ jobs:
           permission-issues: write
 
       - name: Open or update the release PR
+        id: release
         uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
         with:
           token: ${{ steps.app-token.outputs.token }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+
+      - name: Check out the tagging script
+        if: steps.release.outputs.releases_created == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/plugin-tags.sh
+          sparse-checkout-cone-mode: false
+
+      - name: Add the <name>--v<version> tags the engine resolves
+        if: steps.release.outputs.releases_created == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          OUTPUTS: ${{ toJSON(steps.release.outputs) }}
+        run: scripts/plugin-tags.sh release "$GITHUB_REPOSITORY"

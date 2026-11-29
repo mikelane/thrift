@@ -67,6 +67,19 @@ specific to this repo.
     `marketplace.json`. `.github/tests/release-config.test.sh` fails when either is missing, when
     the component is not the marketplace name, or when a manifest version differs from
     `plugin.json`.
+  - Two tags per release: release-please cuts `<name>-vX.Y.Z` (its previous-release lookup depends on
+    that format, so it never changes), and the Claude Code engine resolves plugin dependency ranges
+    against `<name>--vX.Y.Z` (`claude plugin tag`). The `release-please.yml` steps after release-please
+    (a sparse checkout, then `Add the <name>--v<version> tags the engine resolves`) run
+    `scripts/plugin-tags.sh release` when `releases_created` is true. For each path in
+    `paths_released` it creates `<name>--v<version>` at the release's `sha` through the refs API with the
+    App token. A tag already at that commit is left alone; one at another commit fails the step naming
+    both. Tests: `.github/tests/plugin-tags.test.sh`. Backfill, once and by hand: `GH_TOKEN=$(gh auth
+    token) scripts/plugin-tags.sh backfill mikelane/thrift` (`PLUGIN_TAGS_DRY_RUN=1` prints
+    what it would create), which tags each existing `-v` tag's own commit.
+    The script lives in `scripts/`, not `.github/scripts/`: the release-merge job sparse-checks-out every
+    file in that directory by name and a test requires all of them listed, to keep the job that holds
+    the merge token from running anything else.
   - Opening the PR: the release PR is opened with a GitHub App token (`RELEASE_APP_ID`,
     `RELEASE_APP_PRIVATE_KEY`), because a PR opened with `GITHUB_TOKEN` runs no CI.
   - Merging it: `.github/workflows/release-merge.yml` squash-merges the release PR once the CI

@@ -21,6 +21,7 @@
           }
         },
         {
+          "id": "release",
           "name": "Open or update the release PR",
           "uses": "googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7",
           "with": {
@@ -28,6 +29,26 @@
             "manifest-file": ".release-please-manifest.json",
             "token": "${{ steps.app-token.outputs.token }}"
           }
+        },
+        {
+          "if": "steps.release.outputs.releases_created == 'true'",
+          "name": "Check out the tagging script",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "persist-credentials": false,
+            "sparse-checkout": "scripts/plugin-tags.sh\n",
+            "sparse-checkout-cone-mode": false,
+            "token": "${{ steps.app-token.outputs.token }}"
+          }
+        },
+        {
+          "env": {
+            "GH_TOKEN": "${{ steps.app-token.outputs.token }}",
+            "OUTPUTS": "${{ toJSON(steps.release.outputs) }}"
+          },
+          "if": "steps.release.outputs.releases_created == 'true'",
+          "name": "Add the <name>--v<version> tags the engine resolves",
+          "run": "scripts/plugin-tags.sh release \"$GITHUB_REPOSITORY\""
         }
       ],
       "timeout-minutes": 10
