@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/mikelane/thrift/compare/handoff-v0.3.8...handoff-v0.4.0) (2026-11-29)
+
+
+### Features
+
+* **handoff:** add $.thrift.advise concurrency advisor ([#235](https://github.com/mikelane/thrift/issues/235)) ([eaa1d5a](https://github.com/mikelane/thrift/commit/eaa1d5a5578494000b01433c9efc9cd8d0c54def))
+
 ## [0.3.8](https://github.com/mikelane/thrift/compare/handoff-v0.3.7...handoff-v0.3.8) (2026-11-26)
 
 
