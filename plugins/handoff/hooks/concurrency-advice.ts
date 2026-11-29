@@ -1,23 +1,24 @@
-import type { ThriftAdvice, ThriftAdviceReason, ThriftAdviseArgs, ThriftGoverning } from '../types'
+import type { SessionRateLimit } from 'claude-code'
 
-export type RateLimit = { kind: string; percentUsed: number; resetsAt?: string }
+import type { ThriftAdvice, ThriftAdviseArgs, ThriftGoverning } from '../types'
+
+// The engine's declaration is the only source for this shape; the advisor reads just these fields of it.
+export type RateLimit = Pick<SessionRateLimit, 'kind' | 'percentUsed' | 'resetsAt'>
 
 export type AdviceArgs = ThriftAdviseArgs
 
-export type AdviceReason = ThriftAdviceReason
+type Governing = ThriftGoverning
 
-export type Governing = ThriftGoverning
-
-export type Advice = ThriftAdvice
+type Advice = ThriftAdvice
 
 type Settled = { current: number; ceiling: number; min: number; max: number; step: number }
 
-export const DEFAULT_CEILING = 80
-export const DEFAULT_MIN = 1
-export const DEFAULT_MAX = 4
-export const DEFAULT_STEP = 1
-export const MAX_CEILING = 100
-export const STALE_AFTER_MS = 5 * 60 * 1000
+const DEFAULT_CEILING = 80
+const DEFAULT_MIN = 1
+const DEFAULT_MAX = 4
+const DEFAULT_STEP = 1
+const MAX_CEILING = 100
+const STALE_AFTER_MS = 5 * 60 * 1000
 
 const FIVE_HOURS_MS = 5 * 60 * 60 * 1000
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000
@@ -44,8 +45,11 @@ const isCount = (value: unknown): value is number => typeof value === 'number' &
 
 const countOr = (value: unknown, fallback: number): number => (isCount(value) ? value : fallback)
 
-export const normalizeAdviceArgs = (args: Partial<AdviceArgs> | undefined): Settled => {
-  const given = args ?? {}
+const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null
+
+// Takes unknown: another plugin's call reaches the hook as whatever it passed, so every field is checked here.
+export const normalizeAdviceArgs = (args: unknown): Settled => {
+  const given = isRecord(args) ? args : {}
   const max = countOr(given.max, DEFAULT_MAX)
   return {
     current: countOr(given.current, 0),

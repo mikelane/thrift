@@ -183,16 +183,16 @@ test('It never raises the count when the reading is unknown', () => {
   expect(advise({ current: 1, max: 4 }, [], undefined).workers).toBe(1)
 })
 
-const argumentCases: Array<[string, AdviceArgs, ReturnType<typeof normalizeAdviceArgs>]> = [
+const argumentCases: Array<[string, unknown, ReturnType<typeof normalizeAdviceArgs>]> = [
   ['a fractional current', { current: 2.5 }, { current: 0, ceiling: 80, min: 1, max: 4, step: 1 }],
   ['a negative ceiling', { current: 2, ceiling: -1 }, { current: 2, ceiling: 80, min: 1, max: 4, step: 1 }],
   ['a NaN min', { current: 2, min: Number.NaN }, { current: 2, ceiling: 80, min: 1, max: 4, step: 1 }],
   ['an infinite max', { current: 2, max: Infinity }, { current: 2, ceiling: 80, min: 1, max: 4, step: 1 }],
-  ['a string step', { current: 2, step: '3' as unknown as number }, { current: 2, ceiling: 80, min: 1, max: 4, step: 1 }],
+  ['a string step', { current: 2, step: '3' }, { current: 2, ceiling: 80, min: 1, max: 4, step: 1 }],
   ['a min above max', { current: 2, min: 6, max: 3 }, { current: 2, ceiling: 80, min: 3, max: 3, step: 1 }],
   ['a ceiling above 100', { current: 2, ceiling: 150 }, { current: 2, ceiling: 100, min: 1, max: 4, step: 1 }],
   ['a zero step', { current: 2, step: 0 }, { current: 2, ceiling: 80, min: 1, max: 4, step: 0 }],
-  ['no arguments at all', undefined as unknown as AdviceArgs, { current: 0, ceiling: 80, min: 1, max: 4, step: 1 }],
+  ['no arguments at all', undefined, { current: 0, ceiling: 80, min: 1, max: 4, step: 1 }],
 ]
 
 for (const [name, args, expected] of argumentCases) {
@@ -232,4 +232,27 @@ test('It returns the count from keepWorkers when it is below max', () => {
 
 test('It returns max from keepWorkers when the count is above it', () => {
   expect(keepWorkers(9, 4)).toBe(4)
+})
+
+test('It returns pace equal to percentUsed when resetsAt is further off than the window length, so elapsed is held at 0', () => {
+  const limits = [{ kind: 'five_hour', percentUsed: 10, resetsAt: resetsIn(10 * HOUR) }]
+  expect(advise({ current: 2 }, limits).governing).toEqual({ kind: 'five_hour', percentUsed: 10, pace: 10 })
+})
+
+test('It keeps the governing window with the highest pace when it comes first', () => {
+  const advice = advise({ current: 2 }, [sevenDay(70, 50), fiveHour(10, 50)])
+  expect(advice.governing).toEqual({ kind: 'seven_day', percentUsed: 70, pace: 20 })
+})
+
+test('It keeps the paced governing window when a window with no pace comes after it', () => {
+  const limits = [fiveHour(20, 50), { kind: 'spend_limit', percentUsed: 10, resetsAt: resetsIn(HOUR) }]
+  expect(advise({ current: 2 }, limits).governing).toEqual({ kind: 'five_hour', percentUsed: 20, pace: -30 })
+})
+
+test('It reports sampledAt on a ceiling answer when a push is recorded', () => {
+  expect(advise({ current: 2 }, [fiveHour(90, 10)], NOW - MINUTE)).toEqual({
+    workers: 0,
+    reason: 'ceiling',
+    sampledAt: new Date(NOW - MINUTE).toISOString(),
+  })
 })

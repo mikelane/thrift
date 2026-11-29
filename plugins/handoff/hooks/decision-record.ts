@@ -168,6 +168,8 @@ export const adviseRecord = ({ now, sessionId, engineVersion, triggerValues }: A
   trigger_values: triggerValues,
 })
 
+export type AdviseRecord = ReturnType<typeof adviseRecord>
+
 export const adviseTriggerValues = (current: number, advice: ThriftAdvice): AdviseTriggerValues => ({
   current,
   workers: advice.workers,

@@ -67,7 +67,7 @@ describe('the advise decision record contract', () => {
     world.versionThrows = true
     await advise($, world, { current: 2 })
     expect(lastRecord(world).engine_version).toBe('unknown')
-    expect(world.debugLines.some(line => line.startsWith('could not read the engine version: '))).toBe(true)
+    expect(world.debugLines).toContain('could not read the engine version: HooksError: no implementation for session.version')
   })
 
   // The advise record is its own action with its own fields, so the handoff evaluation fields (effective_mode and the rest) are not on it.

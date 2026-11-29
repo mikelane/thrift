@@ -6,13 +6,15 @@ import {
   LOG_WRITER,
   logLocation,
   recordFromEvaluation,
+  type AdviseRecord,
   type AdviseTriggerValues,
+  type DecisionRecord,
   type Evaluation,
 } from './decision-record'
 import { debug } from './engine-log'
 import type { SessionState } from './session-state'
 
-type RecordBuilder = (now: number, sessionId: string) => object
+type RecordBuilder = (now: number, sessionId: string) => DecisionRecord | AdviseRecord
 
 async function appendRecord($: EngineInterface, sessionIdOverride: string | undefined, build: RecordBuilder): Promise<void> {
   try {

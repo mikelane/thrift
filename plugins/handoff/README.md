@@ -537,7 +537,7 @@ A refused submit (a hook beneath the plugin drops it, or the engine throws) is l
 ## API for other plugins
 
 `handoff` adds a `thrift` noun to `$`, so a plugin that coordinates several workers can ask how many
-to run. It loads whatever `handoffMode` is set to: the advisor is a query, not an action.
+to run. It answers in every `handoffMode`, `off` included: the advisor is a query, not an action.
 
 ### `$.thrift.advise`
 
@@ -564,22 +564,22 @@ The advisor reads `$.session.usage().rateLimits` at the moment of the call and a
   known length (`five_hour`, 5 hours; `seven_day`, 7 days), taken from `resetsAt`. The window with
   the highest pace governs and is named in `governing`.
 - **Ceiling.** Any window at or past `ceiling` answers `workers: 0` with reason `ceiling`. A kind
-  the advisor does not recognise, and `spend_limit`, count toward the ceiling but have no pace. A
+  the advisor does not recognize, and `spend_limit`, count toward the ceiling but have no pace. A
   window whose `resetsAt` is at or before now has reset, so it is not over the ceiling. A window
   over the ceiling with no usable `resetsAt` answers `ceiling_no_reset`: nothing says when it will
   clear.
 - **Unknown.** An empty `rateLimits` (headless sessions, and accounts that report none), or a
   reading whose last `session.measure` push is more than 5 minutes old, answers
   `min(current, max)` with reason `unknown`. Unknown never raises the count: a `current` below `min`
-  stays where it is, and only `max` lowers it. A non-empty reading
-  with no push recorded yet (none has come, or the plugin restarted) counts as received at the first
-  call that sees it, so it goes stale 5 minutes later unless a push arrives. Later calls do not
-  move that time; an empty reading does not set it. The ceiling is checked first, so a stale reading over
-  the ceiling still stops new starts.
-- **Ramp.** Pace below zero answers `current + step` (`ramp_up`), above zero
-  `current - step` (`step_down`), and zero, or no window with a pace, holds `current` (`hold`).
-  Every ramp or hold answer is clamped to `[min, max]`, so a `current` outside the range
-  comes back inside it.
+  stays where it is, and only `max` lowers it. A non-empty reading with no push recorded yet (none
+  has come, or the plugin restarted) counts as received at the first call that sees it, so it goes
+  stale 5 minutes later unless a push arrives. Later calls do not move that time, and an empty
+  reading does not set it. The ceiling is checked first, so a stale reading over the ceiling still
+  stops new starts.
+- **Ramp.** Pace below zero answers `current + step` (`ramp_up`). Pace above zero answers
+  `current - step` (`step_down`). Pace of zero, or no window with a pace, holds `current` (`hold`).
+  Every ramp or hold answer is clamped to `[min, max]`, so a `current` outside the range comes back
+  inside it.
 
 `sampledAt` is the time of the last `session.measure` push, as an ISO 8601 string, when one has been
 seen. A `/clear` does not reset it.
@@ -677,11 +677,13 @@ turns after a `cleared` record.
 
 A call to `$.thrift.advise` writes a record of its own, with `action: "advise"`. It shares `ts`,
 `session_id`, `component`, `mode` (always `active`) and `engine_version` with the table above, but
-its `trigger_values` hold only the fields below (named here without the `trigger_values.` prefix). The rows above that say "present on every record"
-(`effective_mode`, `setting`, and the rest) are for handoff evaluations, not advise records.
-`engine_version` is read when the call runs if the session start has not set it, for this record
-only: handoff's own records keep `unknown` after a failed session-start read. It stays `unknown`
-when the read fails (the debug log says why).
+its `trigger_values` hold only the fields below (named here without the `trigger_values.` prefix).
+The rows above that say "present on every record" (`effective_mode`, `setting`, and the rest) are
+for handoff evaluations, not advise records.
+
+If the session start did not set `engine_version`, the call reads it for this record only:
+handoff's own records keep `unknown` after a failed session-start read. If that read fails too, the
+field stays `unknown` and the debug log says why.
 
 | Field | Values |
 |---|---|

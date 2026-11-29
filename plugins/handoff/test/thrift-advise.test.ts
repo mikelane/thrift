@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 import type { Plugin } from 'claude-code/testing'
 
+import { adviseRecord, adviseTriggerValues } from '../hooks/decision-record'
 import type { ThriftAdvice, ThriftAdviseArgs } from '../types'
 import { ACT } from './handoff-flow-fixtures'
 import { agentIn, completeTurn, growTo200k, install, lastRecord, startSession, type World } from './helpers'
@@ -33,6 +34,16 @@ const BROKEN_CLOCK: Plugin = {
   },
 }
 
+// A step beneath handoff that refuses the clock. The kit skips a step that throws and its mock clock answers instead, so
+// BROKEN_CLOCK never reaches handoff; a refusal does, and makes $.clock.now() reject.
+const DENIED_CLOCK: Plugin = {
+  name: 'denied-clock',
+  tier: 'append',
+  register(on) {
+    on('clock.now', () => ({ deny: 'clock denied' }))
+  },
+}
+
 const WITH_CONSUMER = { plugins: [CONSUMER] } as const
 
 const advise = async ($: Parameters<typeof startSession>[0], world: World, args: ThriftAdviseArgs): Promise<ThriftAdvice> => {
@@ -53,16 +64,33 @@ const measured = ($: Parameters<typeof startSession>[0]) =>
   $.session.measure({ context: { window: 1_000_000 }, rateLimits: [], changed: ['rateLimits'] })
 
 describe('the engine.create default', () => {
-  test('It answers reason unknown with the clamped count when the thrift.advise hook throws', { plugins: [CONSUMER, BROKEN_CLOCK] }, async ($, on) => {
+  test('It answers reason unknown with the clamped count when the thrift.advise hook throws', { plugins: [CONSUMER, DENIED_CLOCK] }, async ($, on) => {
     const world = install($, on)
     await startSession($)
     expect(await advise($, world, { current: 2 })).toEqual({ workers: 2, reason: 'unknown' })
   })
 
-  test('It clamps current to max in the default answer', { plugins: [CONSUMER, BROKEN_CLOCK] }, async ($, on) => {
+  test('It clamps current to max in the default answer', { plugins: [CONSUMER, DENIED_CLOCK] }, async ($, on) => {
     const world = install($, on)
     await startSession($)
     expect(await advise($, world, { current: 9, max: 4 })).toEqual({ workers: 4, reason: 'unknown' })
+  })
+
+  test('It writes a debug line with the error when the thrift.advise hook throws', { plugins: [CONSUMER, DENIED_CLOCK] }, async ($, on) => {
+    const world = install($, on)
+    await startSession($)
+    await advise($, world, { current: 2 })
+    expect(world.debugLines).toContain('thrift.advise failed, so it answers the default (reason unknown) and writes no record: HooksError: handoff: $.clock.now: clock denied')
+  })
+})
+
+describe('the session.measure hook', () => {
+  test('It writes a debug line and passes the push on when the clock cannot be read', { plugins: [DENIED_CLOCK] }, async ($, on) => {
+    const world = install($, on)
+    await startSession($)
+    const result = await $.session.measure({ context: { window: 1_000_000 }, rateLimits: [], changed: ['rateLimits'] })
+    expect(result).toEqual({ changed: ['rateLimits'] })
+    expect(world.debugLines).toContain('could not time the session.measure push, so thrift.advise keeps the previous push time: HooksError: handoff: $.clock.now: clock denied')
   })
 })
 
@@ -144,6 +172,8 @@ describe('the thrift.advise hook', () => {
     world.usageDenied = true
     await startSession($)
     expect(await advise($, world, { current: 2 })).toEqual({ workers: 2, reason: 'unknown' })
+    expect(world.debugLines).toContain('could not read rate limits for thrift.advise, so it answers as for an empty reading: HooksError: handoff: $.session.usage: no usage')
+    expect(lastRecord(world)).toMatchObject({ action: 'advise', trigger_values: { current: 2, workers: 2, reason: 'unknown' } })
   })
 
   test('It answers whatever handoffMode is set to', { ...WITH_CONSUMER, options: { handoffMode: 'off' } }, async ($, on) => {
@@ -277,4 +307,44 @@ describe('the fan-out contract', () => {
       expect(world.effects).not.toContain('clear')
     })
   }
+})
+
+describe('adviseTriggerValues', () => {
+  test('It returns current, workers, reason and the governing kind and pace when a window governs', () => {
+    const advice: ThriftAdvice = { workers: 3, reason: 'ramp_up', governing: { kind: 'five_hour', percentUsed: 20, pace: -30 } }
+    expect(adviseTriggerValues(2, advice)).toEqual({ current: 2, workers: 3, reason: 'ramp_up', governing_kind: 'five_hour', governing_pace: -30 })
+  })
+
+  test('It returns only current, workers and reason when no window governs', () => {
+    expect(adviseTriggerValues(2, { workers: 2, reason: 'hold' })).toEqual({ current: 2, workers: 2, reason: 'hold' })
+  })
+})
+
+describe('adviseRecord', () => {
+  test('It returns an active advise record of component handoff with the ISO time, session id and engine version', () => {
+    const triggerValues = { current: 2, workers: 2, reason: 'hold' as const }
+    expect(adviseRecord({ now: Date.UTC(2026, 10, 1, 12), sessionId: 'session-1', engineVersion: '2.1.295', triggerValues })).toEqual({
+      ts: '2026-11-01T12:00:00.000Z',
+      session_id: 'session-1',
+      component: 'handoff',
+      mode: 'active',
+      action: 'advise',
+      engine_version: '2.1.295',
+      trigger_values: triggerValues,
+    })
+  })
+})
+
+describe('registerThriftNoun', () => {
+  test('It returns the result of the session.measure step beneath it', WITH_CONSUMER, async ($, on) => {
+    install($, on)
+    await startSession($)
+    expect(await measured($)).toEqual({ changed: ['rateLimits'] })
+  })
+
+  test('It returns the result of the session.measure step beneath it when the clock cannot be read', { plugins: [CONSUMER, BROKEN_CLOCK] }, async ($, on) => {
+    install($, on)
+    await startSession($)
+    expect(await measured($)).toEqual({ changed: ['rateLimits'] })
+  })
 })
