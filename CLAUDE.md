@@ -77,6 +77,12 @@ specific to this repo.
     both. Tests: `.github/tests/plugin-tags.test.sh`. Backfill, once and by hand: `GH_TOKEN=$(gh auth
     token) scripts/plugin-tags.sh backfill mikelane/thrift` (`PLUGIN_TAGS_DRY_RUN=1` prints
     what it would create), which tags each existing `-v` tag's own commit.
+    Backfill is idempotent (a tag already at its commit is left alone), so it is both the one-time
+    backfill and the recovery after a failed tag step: release-please has already labelled the release
+    PR `autorelease: tagged`, so a re-run of the workflow creates no release and skips the tag step,
+    going green with the `--v` tags missing. The failing step's error annotation names the command. A
+    failed tag step also makes the Release Please run conclude failure, so that push's release-merge
+    sweep is skipped until the next push to `main`.
     The script lives in `scripts/`, not `.github/scripts/`: the release-merge job sparse-checks-out every
     file in that directory by name and a test requires all of them listed, to keep the job that holds
     the merge token from running anything else.

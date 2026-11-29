@@ -218,6 +218,21 @@ test_it_tags_the_remaining_plugins_before_failing_on_one_that_exists_elsewhere()
   [[ "$(created)" == "meter--v0.4.3 $SHA_D" ]] || fail "created [$(created)]"
 }
 
+test_a_failed_release_names_the_backfill_command_that_recovers_it() {
+  stub_gh
+  have_tag handoff--v0.3.9 "$SHA_M"
+  run_in_subshell plugin_tags_release "$REPO" "$(release_outputs "plugins/handoff:0.3.9:$SHA_C")"
+  assert_exit_code_nonzero
+  assert_out_has 'Re-running the workflow does not retry the tags'
+  assert_out_has "scripts/plugin-tags.sh backfill $REPO"
+}
+
+test_a_successful_release_does_not_mention_the_backfill() {
+  stub_gh
+  run_in_subshell plugin_tags_release "$REPO" "$(release_outputs "plugins/handoff:0.3.9:$SHA_C")"
+  assert_out_lacks backfill
+}
+
 test_backfill_creates_a_double_dash_tag_at_the_commit_of_each_single_dash_tag() {
   stub_gh
   have_tag handoff-v0.3.8 "$SHA_C"

@@ -80,7 +80,17 @@ plugin_tags_release() {
     fi
     plugin_tags_ensure "$repo" "$component" "$version" "$sha" || status=1
   done <<<"$paths"
+  (( status == 0 )) || plugin_tags_error "$(plugin_tags_recovery_message "$repo")"
   return "$status"
+}
+
+# plugin_tags_recovery_message <repo>: how to finish a release whose tag step failed. release-please has
+# already labelled the release PR `autorelease: tagged`, so a re-run of the workflow creates no release
+# and skips the tag step; only the backfill (which leaves a tag already in place alone) retries it.
+plugin_tags_recovery_message() {
+  local repo=$1
+  [[ "$repo" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || repo='<owner/repo>'
+  echo "Re-running the workflow does not retry the tags. Run GH_TOKEN=\$(gh auth token) scripts/plugin-tags.sh backfill $repo from a checkout of main."
 }
 
 # plugin_tags_backfill <repo>: runs plugin_tags_ensure for every <component>-v<version> tag, at the
