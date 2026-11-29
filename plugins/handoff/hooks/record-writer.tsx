@@ -1,14 +1,24 @@
 import type { EngineInterface } from 'claude-code'
 
-import { isUsableThriftHome, LOG_WRITER, logLocation, recordFromEvaluation, type Evaluation } from './decision-record'
+import {
+  adviseRecord,
+  isUsableThriftHome,
+  LOG_WRITER,
+  logLocation,
+  recordFromEvaluation,
+  type AdviseTriggerValues,
+  type Evaluation,
+} from './decision-record'
 import { debug } from './engine-log'
 import type { SessionState } from './session-state'
 
-export async function writeRecord($: EngineInterface, state: SessionState, evaluation: Evaluation): Promise<void> {
+type RecordBuilder = (now: number, sessionId: string) => object
+
+async function appendRecord($: EngineInterface, sessionIdOverride: string | undefined, build: RecordBuilder): Promise<void> {
   try {
     const [now, id, thriftHome, home] = await Promise.all([
       $.clock.now(),
-      evaluation.sessionId ?? $.session.id(),
+      sessionIdOverride ?? $.session.id(),
       $.env.get('THRIFT_HOME'),
       $.env.get('HOME'),
     ])
@@ -18,12 +28,19 @@ export async function writeRecord($: EngineInterface, state: SessionState, evalu
       debug($, `THRIFT_HOME is not an absolute path, so ${location === null ? 'HOME is needed for a log location, and it is not set' : 'the default log location is used'}`)
     }
     if (location === null) return isThriftHomeIgnored ? undefined : debug($, 'no log location: neither THRIFT_HOME nor HOME is set')
-    const record = recordFromEvaluation(state, evaluation, now, id)
     const ran = await $.process.run([...LOG_WRITER, location.dir, location.file], {
-      stdin: `${JSON.stringify(record)}\n`,
+      stdin: `${JSON.stringify(build(now, id))}\n`,
     })
     if (ran.exitCode !== 0) debug($, `log write failed: ${ran.stderr.trim()}`)
   } catch (error) {
     debug($, `log write failed: ${String(error)}`)
   }
+}
+
+export async function writeRecord($: EngineInterface, state: SessionState, evaluation: Evaluation): Promise<void> {
+  await appendRecord($, evaluation.sessionId, (now, id) => recordFromEvaluation(state, evaluation, now, id))
+}
+
+export async function writeAdviseRecord($: EngineInterface, state: SessionState, triggerValues: AdviseTriggerValues): Promise<void> {
+  await appendRecord($, undefined, (now, sessionId) => adviseRecord({ now, sessionId, engineVersion: state.engineVersion, triggerValues }))
 }

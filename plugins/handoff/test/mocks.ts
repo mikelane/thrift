@@ -1,5 +1,5 @@
 import type { Engine, MockClock } from 'claude-code/testing'
-import type { AgentInfo, ModelForkResult, On, SessionCompactResult, SessionVersion, TurnUsage } from 'claude-code'
+import type { AgentInfo, ModelForkResult, On, SessionCompactResult, SessionRateLimit, SessionVersion, TurnUsage } from 'claude-code'
 
 export type LogRecord = {
   ts: string
@@ -74,6 +74,7 @@ export type World = {
   stateSetThrows: boolean
   offerWrites: unknown[]
   usageDenied: boolean
+  rateLimits: SessionRateLimit[]
   boxReadDenied: boolean
   sessionIdDenials: number
   submitThrows: boolean
@@ -110,7 +111,7 @@ const parseLogRecord = (line: string): LogRecord => {
 
 const ok = <T,>(value: T) => ({ value })
 
-const noUsage = { startedAt: 0, rateLimits: [] }
+const noUsage = { startedAt: 0 }
 
 export const installSessionMocks = (on: On, world: World) => {
   on('session.start', (_$, e) => ({ cwd: e.cwd }))
@@ -123,7 +124,8 @@ export const installSessionMocks = (on: On, world: World) => {
     }
     return ok(world.sessionId)
   })
-  on('session.usage', () => (world.usageDenied ? { deny: 'no usage' } : ok({ ...noUsage, context: { tokens: world.contextTokens, window: 1_000_000 } })))
+  on('session.usage', () => (world.usageDenied ? { deny: 'no usage' } : ok({ ...noUsage, rateLimits: world.rateLimits, context: { tokens: world.contextTokens, window: 1_000_000 } })))
+  on('session.measure', (_$, e) => ({ changed: e.changed }))
   on('session.version', () => {
     if (world.versionThrows) throw new Error('no version')
     return ok(world.version)

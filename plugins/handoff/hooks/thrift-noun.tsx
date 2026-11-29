@@ -1,0 +1,46 @@
+import type { EngineInterface, On } from 'claude-code'
+
+import type { ThriftAdvice, ThriftAdviseArgs } from '../types'
+import { adviseConcurrency, clampWorkers, normalizeAdviceArgs, type RateLimit } from './concurrency-advice'
+import { adviseTriggerValues } from './decision-record'
+import { debug } from './engine-log'
+import { writeAdviseRecord } from './record-writer'
+import type { SessionState } from './session-state'
+
+// What the noun answers when no hook of handoff's is above it. `$` does not exist yet when engine.create builds the noun, so
+// this cannot read the session: it answers as the advisor does for an empty reading, and never raises the count.
+export const unknownAdvice = (args: ThriftAdviseArgs | undefined): ThriftAdvice => {
+  const { current, min, max } = normalizeAdviceArgs(args)
+  return { workers: clampWorkers(current, min, max), reason: 'unknown' }
+}
+
+async function readRateLimits($: EngineInterface): Promise<RateLimit[]> {
+  try {
+    return (await $.session.usage()).rateLimits
+  } catch (error) {
+    debug($, `could not read rate limits for thrift.advise: ${String(error)}`)
+    return []
+  }
+}
+
+// A function declaration, not a const arrow: its hooks take `$`, and the engine follows `$` past an import only into a function.
+export function registerThriftNoun(on: On, state: SessionState): void {
+  // Not wrapped in .catch: a step that throws unloads the plugin, and this one only spreads the built `$` and adds a noun.
+  on('engine.create', async (_$, e, next) => {
+    const built = await next(e)
+    return { ...built, thrift: { advise: async (args: ThriftAdviseArgs) => unknownAdvice(args) } }
+  })
+
+  on('thrift.advise', async ($, e) => {
+    const [rateLimits, now] = await Promise.all([readRateLimits($), $.clock.now()])
+    const advice = adviseConcurrency({ args: e, rateLimits, now, sampledAt: state.lastMeasureAt })
+    await writeAdviseRecord($, state, adviseTriggerValues(normalizeAdviceArgs(e).current, advice))
+    return { value: advice }
+  }).catch(($, e, next) => next(e))
+
+  // The time of the last push, kept for the advisor. It is not cleared at session.end: a /clear does not age the reading.
+  on('session.measure', async ($, e, next) => {
+    state.lastMeasureAt = await $.clock.now()
+    return next(e)
+  }).catch(($, e, next) => next(e))
+}

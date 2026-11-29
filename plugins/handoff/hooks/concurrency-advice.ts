@@ -1,12 +1,14 @@
+import type { ThriftAdvice, ThriftAdviceReason, ThriftAdviseArgs, ThriftGoverning } from '../types'
+
 export type RateLimit = { kind: string; percentUsed: number; resetsAt?: string }
 
-export type AdviceArgs = { current: number; ceiling?: number; min?: number; max?: number; step?: number }
+export type AdviceArgs = ThriftAdviseArgs
 
-export type AdviceReason = 'ramp_up' | 'step_down' | 'hold' | 'ceiling' | 'ceiling_no_reset' | 'unknown'
+export type AdviceReason = ThriftAdviceReason
 
-export type Governing = { kind: string; percentUsed: number; pace: number }
+export type Governing = ThriftGoverning
 
-export type Advice = { workers: number; reason: AdviceReason; governing?: Governing; sampledAt?: string }
+export type Advice = ThriftAdvice
 
 type Settled = { current: number; ceiling: number; min: number; max: number; step: number }
 
