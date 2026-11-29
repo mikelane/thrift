@@ -25,6 +25,12 @@ const advise = (args: ThriftAdviseArgs, rateLimits: Parameters<typeof adviseConc
   adviseConcurrency({ args, rateLimits, now: NOW, measuredAt })
 
 describe('adviseConcurrency', () => {
+  test('It ignores an unrecognized ceiling key and keeps the default of 80', () => {
+    const staleKey = { current: 2, ceiling: 50 }
+    const advice = adviseConcurrency({ args: staleKey, rateLimits: [fiveHour(60, 40)], now: NOW })
+    expect(advice.reason).not.toBe('ceiling')
+  })
+
   test('It returns the count with reason unknown from an empty reading', () => {
     expect(advise({ current: 3, max: 4 }, [])).toEqual({ workers: 3, reason: 'unknown' })
   })

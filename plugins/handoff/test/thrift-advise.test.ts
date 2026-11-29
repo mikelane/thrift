@@ -25,12 +25,14 @@ describe('the engine.create default', () => {
     const world = install($, on)
     await startSession($)
     expect(await advise($, world, { current: 2 })).toEqual({ workers: 2, reason: 'unknown' })
+    expect(world.debugLines).toContain('thrift.advise failed, so it answers the default (reason unknown) and writes no record: HooksError: handoff: $.clock.now: clock denied')
   })
 
   test('It clamps current to max in the default answer', { plugins: [CONSUMER, DENIED_CLOCK] }, async ($, on) => {
     const world = install($, on)
     await startSession($)
     expect(await advise($, world, { current: 9, max: 4 })).toEqual({ workers: 4, reason: 'unknown' })
+    expect(world.debugLines).toContain('thrift.advise failed, so it answers the default (reason unknown) and writes no record: HooksError: handoff: $.clock.now: clock denied')
   })
 
   test('It writes a debug line with the error when the thrift.advise hook throws', { plugins: [CONSUMER, DENIED_CLOCK] }, async ($, on) => {
@@ -300,8 +302,9 @@ describe('registerThriftNoun', () => {
   })
 
   test('It returns the result of the session.measure step beneath it when the clock cannot be read', { plugins: [CONSUMER, DENIED_CLOCK] }, async ($, on) => {
-    install($, on)
+    const world = install($, on)
     await startSession($)
     expect(await measured($)).toEqual({ changed: ['rateLimits'] })
+    expect(world.debugLines).toContain('could not time the session.measure push, so thrift.advise keeps the previous push time: HooksError: handoff: $.clock.now: clock denied')
   })
 })

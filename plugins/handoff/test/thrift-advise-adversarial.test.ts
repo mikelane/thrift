@@ -18,6 +18,7 @@ describe('an unknown reading never raises the count (README, API for other plugi
     const world = install($, on)
     await startSession($)
     expect(await advise($, world, { current: 0 })).toEqual({ workers: 0, reason: 'unknown' })
+    expect(world.debugLines).toContain('thrift.advise failed, so it answers the default (reason unknown) and writes no record: HooksError: handoff: $.clock.now: clock denied')
   })
 })
 

@@ -550,12 +550,12 @@ $.thrift.advise({ current: number, ceilingPercent?: number, min?: number, max?: 
 | Argument | Default | Meaning |
 |---|---|---|
 | `current` | none | How many workers the caller runs now. The advisor keeps no count: the caller's ramp state is its own, so nothing here has to survive a `/clear` or a restart. |
-| `ceiling` | `80` | A window at or past this `percentUsed` stops new starts. Capped at `100`: an exceeded `spend_limit` can read past 100, and a higher ceiling would never stop on it. |
+| `ceilingPercent` | `80` | A window at or past this `percentUsed` stops new starts. Capped at `100`: an exceeded `spend_limit` can read past 100, and a higher ceiling would never stop on it. |
 | `min` | `1` | The fewest workers a ramp down or a hold leaves. An unknown answer keeps `current` (capped at `max`), so a `current` below `min` stays below it. |
 | `max` | `4` | The most workers a ramp up reaches. |
 | `step` | `1` | How far one answer moves the count. |
 
-An argument that is not a finite non-negative integer is replaced by its default, and `min` above
+An unrecognized key, such as `ceiling`, is ignored, so the default applies. An argument that is not a finite non-negative integer is replaced by its default, and `min` above
 `max` is read as `min = max`.
 
 The advisor reads `$.session.usage().rateLimits` at the moment of the call and answers by these rules:
@@ -563,7 +563,7 @@ The advisor reads `$.session.usage().rateLimits` at the moment of the call and a
 - **Pace** is `percentUsed` minus the percent of the window already elapsed, for windows with a
   known length (`five_hour`, 5 hours; `seven_day`, 7 days), taken from `resetsAt`. The window with
   the highest pace governs and is named in `governing`.
-- **Ceiling.** Any window at or past `ceiling` answers `workers: 0` with reason `ceiling`. A kind
+- **Ceiling.** Any window at or past `ceilingPercent` answers `workers: 0` with reason `ceiling`. A kind
   the advisor does not recognize, and `spend_limit`, count toward the ceiling but have no pace. A
   window whose `resetsAt` is at or before now has reset, so it is not over the ceiling. A window
   over the ceiling with no usable `resetsAt` answers `ceiling_reset_unknown`: nothing says when it will
