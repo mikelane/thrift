@@ -9,8 +9,18 @@
 # Needs gh, jq and GH_TOKEN with contents: write. Tags are made through the refs API, so no clone
 # and no git identity are needed.
 
+# plugin_tags_error <message...>: one error annotation. The message carries values that failed
+# validation (or came from the API), so `%`, CR and LF are escaped as the runner expects and every `::`
+# is broken up: no value can end the annotation, start a second line or read as a workflow command.
 plugin_tags_error() {
-  echo "::error title=Plugin tags failed::$*"
+  local message="$*"
+  message=${message//\%/%25}
+  message=${message//$'\r'/%0D}
+  message=${message//$'\n'/%0A}
+  while [[ "$message" == *::* ]]; do
+    message=${message//::/: :}
+  done
+  printf '::error title=Plugin tags failed::%s\n' "$message"
 }
 
 # plugin_tags_is_name_part <string>: succeeds when <string> is a non-empty run of letters, digits, `.`,
@@ -20,43 +30,65 @@ plugin_tags_is_name_part() {
 }
 
 # plugin_tags_commit_of <repo> <tag>: prints the commit <tag> points at. Returns 3 when the tag does
-# not exist and 1 for any other failure, so a broken API never reads as a missing tag.
+# not exist and 1 for any other failure, so a broken API never reads as a missing tag. On a failure
+# it prints the cause instead of a commit (its caller captures stdout and puts the cause in the
+# annotation; nothing goes to stderr, where a line of gh's output could read as a workflow command).
 plugin_tags_commit_of() {
   local response type sha
   response=$(gh api "repos/$1/git/ref/tags/$2" 2>&1) || {
     [[ "$response" == *'HTTP 404'* ]] && return 3
-    echo "cannot read tag $2: $response" >&2
+    echo "${response:-gh api failed with no output}"
     return 1
   }
-  type=$(jq -r '.object.type' <<<"$response") && sha=$(jq -r '.object.sha' <<<"$response") || return 1
+  type=$(jq -r '.object.type // empty' <<<"$response" 2>/dev/null) \
+    && sha=$(jq -r '.object.sha // empty' <<<"$response" 2>/dev/null) \
+    || { echo "the ref API reply is not JSON: $response"; return 1; }
   if [[ "$type" == tag ]]; then
-    sha=$(gh api "repos/$1/git/tags/$sha" --jq '.object.sha') || return 1
+    response=$(gh api "repos/$1/git/tags/$sha" 2>&1) \
+      || { echo "cannot read the annotated tag object $sha: ${response:-gh api failed with no output}"; return 1; }
+    type=$(jq -r '.object.type // empty' <<<"$response" 2>/dev/null) \
+      && sha=$(jq -r '.object.sha // empty' <<<"$response" 2>/dev/null) \
+      || { echo "the annotated tag object reply is not JSON: $response"; return 1; }
   fi
+  [[ "$type" == commit && "$sha" =~ ^[0-9a-f]{40}$ ]] \
+    || { echo "it points at a ${type:-missing} object '$sha', not a commit"; return 1; }
   echo "$sha"
 }
 
 # plugin_tags_ensure <repo> <component> <version> <sha>: makes <component>--v<version> point at <sha>.
 # An existing tag at <sha> is left alone; one anywhere else is an error naming both commits.
 plugin_tags_ensure() {
-  local repo=$1 component=$2 version=$3 sha=$4 tag existing status=0
-  plugin_tags_is_name_part "$component" || { plugin_tags_error "component '$component' is not a name"; return 1; }
-  plugin_tags_is_name_part "$version" || { plugin_tags_error "version '$version' is not a version"; return 1; }
-  [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { plugin_tags_error "'$sha' is not a commit sha"; return 1; }
+  local repo=$1 component=$2 version=$3 sha=$4 tag existing reply status=0
+  local wanted="tag $component--v$version at $sha"
+  plugin_tags_is_name_part "$component" || { plugin_tags_error "component '$component' is not a name, so no $wanted"; return 1; }
+  plugin_tags_is_name_part "$version" || { plugin_tags_error "version '$version' is not a version, so no $wanted"; return 1; }
+  [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { plugin_tags_error "'$sha' is not a commit sha, so no $wanted"; return 1; }
   tag=$component--v$version
   existing=$(plugin_tags_commit_of "$repo" "$tag") || status=$?
   if (( status == 0 )); then
-    [[ "$existing" == "$sha" ]] && { echo "$tag already at $sha"; return 0; }
-    plugin_tags_error "$tag already exists at $existing, not at $sha"
+    [[ "$existing" == "$sha" ]] && { echo "$tag already at $sha"; PLUGIN_TAGS_KEPT="${PLUGIN_TAGS_KEPT:-} $tag"; return 0; }
+    plugin_tags_error "$tag already exists at $existing, not at $sha; it was left alone"
     return 1
   fi
-  (( status == 3 )) || { plugin_tags_error "cannot read $tag"; return 1; }
+  (( status == 3 )) || { plugin_tags_error "cannot read $tag to create it at $sha: $existing"; return 1; }
   if [[ -n "${PLUGIN_TAGS_DRY_RUN:-}" ]]; then
     echo "would create $tag $sha"
+    PLUGIN_TAGS_CREATED="${PLUGIN_TAGS_CREATED:-} $tag"
     return 0
   fi
-  gh api -X POST "repos/$repo/git/refs" -f "ref=refs/tags/$tag" -f "sha=$sha" >/dev/null \
-    || { plugin_tags_error "cannot create $tag at $sha"; return 1; }
+  reply=$(gh api -X POST "repos/$repo/git/refs" -f "ref=refs/tags/$tag" -f "sha=$sha" 2>&1) \
+    || { plugin_tags_error "cannot create $tag at $sha: ${reply:-gh api failed with no output}"; return 1; }
   echo "created $tag at $sha"
+  PLUGIN_TAGS_CREATED="${PLUGIN_TAGS_CREATED:-} $tag"
+}
+
+# plugin_tags_summary <status>: one closing line listing the tags created (or, in a dry run, the tags
+# it would create) and the ones already in place, so a green step shows what it did. Resets both lists.
+plugin_tags_summary() {
+  local verb=created
+  [[ -z "${PLUGIN_TAGS_DRY_RUN:-}" ]] || verb='would create'
+  echo "Plugin tags: $verb:${PLUGIN_TAGS_CREATED:- none}; already in place:${PLUGIN_TAGS_KEPT:- none}$([[ "$1" == 0 ]] || echo '; some failed, see the errors above')"
+  PLUGIN_TAGS_CREATED='' PLUGIN_TAGS_KEPT=''
 }
 
 # plugin_tags_release <repo> <outputs-json>: tags each plugin the release-please action released.
@@ -65,21 +97,30 @@ plugin_tags_ensure() {
 # without its `-v<version>` suffix. A plugin that fails does not stop the others; the call fails.
 plugin_tags_release() {
   local repo=$1 outputs=$2 paths path tag_name version sha component status=0
-  paths=$(jq -r '.paths_released | fromjson | .[]' <<<"$outputs") \
-    || { plugin_tags_error "cannot read paths_released from the release-please outputs"; return 1; }
+  # A failure here still gets the recovery annotation: release-please has already cut the releases.
+  paths=$(jq -r '.paths_released | fromjson | .[]' <<<"$outputs" 2>&1) || {
+    plugin_tags_error "cannot read paths_released from the release-please outputs, so no tag was created: $paths"
+    paths='' status=1
+  }
   while IFS= read -r path; do
     [[ -n "$path" ]] || continue
     tag_name=$(jq -r --arg k "$path--tag_name" '.[$k] // empty' <<<"$outputs")
     version=$(jq -r --arg k "$path--version" '.[$k] // empty' <<<"$outputs")
     sha=$(jq -r --arg k "$path--sha" '.[$k] // empty' <<<"$outputs")
     component=${tag_name%"-v$version"}
-    if [[ -z "$tag_name" || -z "$version" || -z "$sha" || "$component" == "$tag_name" ]]; then
+    if [[ -z "$tag_name" || -z "$version" || -z "$sha" ]]; then
       plugin_tags_error "release output for $path is incomplete: tag '$tag_name', version '$version', sha '$sha'"
+      status=1
+      continue
+    fi
+    if [[ "$component" == "$tag_name" ]]; then
+      plugin_tags_error "release tag '$tag_name' for $path does not end in -v$version, so no --v tag was created at $sha"
       status=1
       continue
     fi
     plugin_tags_ensure "$repo" "$component" "$version" "$sha" || status=1
   done <<<"$paths"
+  plugin_tags_summary "$status"
   (( status == 0 )) || plugin_tags_error "$(plugin_tags_recovery_message "$repo")"
   return "$status"
 }
@@ -96,16 +137,26 @@ plugin_tags_recovery_message() {
 # plugin_tags_backfill <repo>: runs plugin_tags_ensure for every <component>-v<version> tag, at the
 # commit that tag points at (not at HEAD).
 plugin_tags_backfill() {
-  local repo=$1 names name component version sha status=0
-  names=$(gh api --paginate "repos/$repo/git/matching-refs/tags/" | jq -r '.[].ref | ltrimstr("refs/tags/")') \
-    || { plugin_tags_error "cannot list the tags of $repo"; return 1; }
+  local repo=$1 names name component version sha read_status status=0
+  # --jq rather than a pipe into jq: sourced by its test, this runs without pipefail, and a failed
+  # listing must not read as a repository with no tags.
+  names=$(gh api --paginate "repos/$repo/git/matching-refs/tags/" --jq '.[].ref | ltrimstr("refs/tags/")' 2>&1) \
+    || { plugin_tags_error "cannot list the tags of $repo: ${names:-gh api failed with no output}"; return 1; }
   while IFS= read -r name; do
     [[ "$name" != *--v* && "$name" =~ ^(.+)-v([0-9].*)$ ]] || continue
     component=${BASH_REMATCH[1]}
     version=${BASH_REMATCH[2]}
-    sha=$(plugin_tags_commit_of "$repo" "$name") || { status=1; continue; }
+    read_status=0
+    sha=$(plugin_tags_commit_of "$repo" "$name") || read_status=$?
+    if (( read_status != 0 )); then
+      (( read_status != 3 )) || sha='not found (deleted after the tag list was read?)'
+      plugin_tags_error "cannot read tag $name, so $component--v$version was not created: $sha"
+      status=1
+      continue
+    fi
     plugin_tags_ensure "$repo" "$component" "$version" "$sha" || status=1
   done <<<"$names"
+  plugin_tags_summary "$status"
   return "$status"
 }
 
