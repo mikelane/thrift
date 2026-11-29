@@ -12,7 +12,7 @@ source "$REPO_ROOT/scripts/plugin-tags.sh"
 REPO=mikelane/thrift
 SHA_C=cccccccccccccccccccccccccccccccccccccccc
 SHA_D=dddddddddddddddddddddddddddddddddddddddd
-SHA_M=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+SHA_E=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
 
 # stub_gh: a `gh` on PATH serving the tag refs API from $TEST_DIR/refs. A read of a missing tag fails
 # with the 404 text the real gh prints; a read of any other missing route fails differently, so a test
@@ -75,8 +75,8 @@ esac
 if [[ -n "$jqf" ]]; then jq -r "$jqf" <<<"$out"; else echo "$out"; fi
 STUB
 
-have_tag() { echo "${3:-commit} $2" >"$TEST_DIR/refs/$1"; }
-created() { cat "$TEST_DIR/created"; }
+seed_tag() { echo "${3:-commit} $2" >"$TEST_DIR/refs/$1"; }
+created_tags() { cat "$TEST_DIR/created"; }
 # assert_error_line_has <text>...: one ::error line of the output carries every <text>, so a failure
 # names its tag, commit and cause in the annotation itself, not only somewhere in the log.
 assert_error_line_has() {
@@ -98,20 +98,20 @@ test_it_creates_the_double_dash_tag_at_the_release_commit() {
   stub_gh
   run_in_subshell plugin_tags_ensure "$REPO" handoff 0.3.9 "$SHA_C"
   assert_exit_code 0
-  [[ "$(created)" == "handoff--v0.3.9 $SHA_C" ]] || fail "created [$(created)]"
+  [[ "$(created_tags)" == "handoff--v0.3.9 $SHA_C" ]] || fail "created [$(created_tags)]"
 }
 
 test_it_leaves_an_existing_tag_at_the_same_commit_without_creating_anything() {
   stub_gh
-  have_tag handoff--v0.3.9 "$SHA_C"
+  seed_tag handoff--v0.3.9 "$SHA_C"
   run_in_subshell plugin_tags_ensure "$REPO" handoff 0.3.9 "$SHA_C"
   assert_exit_code 0
-  [[ -z "$(created)" ]] || fail "created [$(created)]"
+  [[ -z "$(created_tags)" ]] || fail "created [$(created_tags)]"
 }
 
 test_it_fails_naming_both_commits_when_the_tag_exists_elsewhere() {
   stub_gh
-  have_tag handoff--v0.3.9 "$SHA_D"
+  seed_tag handoff--v0.3.9 "$SHA_D"
   run_in_subshell plugin_tags_ensure "$REPO" handoff 0.3.9 "$SHA_C"
   assert_exit_code_nonzero
   assert_out_has "$SHA_D"
@@ -121,9 +121,9 @@ test_it_fails_naming_both_commits_when_the_tag_exists_elsewhere() {
 
 test_it_does_not_overwrite_a_tag_that_exists_elsewhere() {
   stub_gh
-  have_tag handoff--v0.3.9 "$SHA_D"
+  seed_tag handoff--v0.3.9 "$SHA_D"
   run_in_subshell plugin_tags_ensure "$REPO" handoff 0.3.9 "$SHA_C"
-  [[ -z "$(created)" ]] || fail "created [$(created)]"
+  [[ -z "$(created_tags)" ]] || fail "created [$(created_tags)]"
 }
 
 test_it_fails_when_the_tag_lookup_fails_for_a_reason_other_than_not_found() {
@@ -137,38 +137,38 @@ test_it_fails_when_the_tag_lookup_fails_for_a_reason_other_than_not_found() {
 test_it_follows_an_annotated_tag_to_the_commit_it_points_at() {
   stub_gh
   mkdir -p "$TEST_DIR/tag-objects"
-  jq -n --arg s "$SHA_C" '{object: {type: "commit", sha: $s}}' >"$TEST_DIR/tag-objects/$SHA_M"
-  have_tag handoff--v0.3.9 "$SHA_M" tag
+  jq -n --arg s "$SHA_C" '{object: {type: "commit", sha: $s}}' >"$TEST_DIR/tag-objects/$SHA_E"
+  seed_tag handoff--v0.3.9 "$SHA_E" tag
   run_in_subshell plugin_tags_ensure "$REPO" handoff 0.3.9 "$SHA_C"
   assert_exit_code 0
-  [[ -z "$(created)" ]] || fail "created [$(created)]"
+  [[ -z "$(created_tags)" ]] || fail "created [$(created_tags)]"
 }
 
 test_it_refuses_a_component_with_a_character_outside_the_allowed_set() {
   stub_gh
   run_in_subshell plugin_tags_ensure "$REPO" 'hand off' 0.3.9 "$SHA_C"
   assert_exit_code_nonzero
-  assert_out_has "component 'hand off' is not a name"
-  [[ -z "$(created)" ]] || fail "created [$(created)]"
+  assert_out_has "component 'hand off' cannot be part of a tag name"
+  [[ -z "$(created_tags)" ]] || fail "created [$(created_tags)]"
 }
 
 test_it_refuses_a_component_that_could_climb_out_of_the_tag_namespace() {
   stub_gh
   run_in_subshell plugin_tags_ensure "$REPO" '../heads/main' 0.3.9 "$SHA_C"
   assert_exit_code_nonzero
-  assert_out_has 'is not a name'
-  [[ -z "$(created)" ]] || fail "created [$(created)]"
+  assert_out_has 'cannot be part of a tag name'
+  [[ -z "$(created_tags)" ]] || fail "created [$(created_tags)]"
 }
 
 test_it_refuses_a_version_with_a_character_outside_the_allowed_set() {
   stub_gh
   run_in_subshell plugin_tags_ensure "$REPO" handoff '0.3.9;rm' "$SHA_C"
   assert_exit_code_nonzero
-  assert_out_has "version '0.3.9;rm' is not a version"
-  [[ -z "$(created)" ]] || fail "created [$(created)]"
+  assert_out_has "version '0.3.9;rm' cannot be part of a tag name"
+  [[ -z "$(created_tags)" ]] || fail "created [$(created_tags)]"
 }
 
-test_an_annotation_escapes_a_carriage_return_in_a_refused_version() {
+test_it_escapes_a_carriage_return_in_a_refused_version() {
   stub_gh
   run_in_subshell plugin_tags_ensure "$REPO" handoff $'0.3.9\rx' "$SHA_C"
   assert_exit_code_nonzero
@@ -176,7 +176,7 @@ test_an_annotation_escapes_a_carriage_return_in_a_refused_version() {
   assert_out_lacks $'\r'
 }
 
-test_an_incomplete_release_output_cannot_start_a_second_workflow_command() {
+test_it_keeps_an_incomplete_release_output_from_starting_a_second_workflow_command() {
   stub_gh
   run_in_subshell plugin_tags_release "$REPO" \
     "$(release_outputs "plugins/handoff:0.3.9:$SHA_C" | jq -c 'del(.["plugins/handoff--sha"]) | .["plugins/handoff--tag_name"] = "x\n::add-mask::y"')"
@@ -188,11 +188,11 @@ test_it_refuses_an_empty_component() {
   stub_gh
   run_in_subshell plugin_tags_ensure "$REPO" '' 0.3.9 "$SHA_C"
   assert_exit_code_nonzero
-  assert_out_has "component '' is not a name"
-  [[ -z "$(created)" ]] || fail "created [$(created)]"
+  assert_out_has "component '' cannot be part of a tag name"
+  [[ -z "$(created_tags)" ]] || fail "created [$(created_tags)]"
 }
 
-test_a_refused_component_cannot_start_a_second_workflow_command() {
+test_it_keeps_a_refused_component_from_starting_a_second_workflow_command() {
   stub_gh
   run_in_subshell plugin_tags_ensure "$REPO" $'x\n::warning::pwned' 0.3.9 "$SHA_C"
   assert_exit_code_nonzero
@@ -200,14 +200,14 @@ test_a_refused_component_cannot_start_a_second_workflow_command() {
   assert_out_lacks '::warning'
 }
 
-test_a_refused_version_cannot_carry_a_double_colon_into_the_annotation() {
+test_it_keeps_a_double_colon_in_a_refused_version_out_of_the_annotation() {
   stub_gh
   run_in_subshell plugin_tags_ensure "$REPO" handoff '1::2' "$SHA_C"
   assert_exit_code_nonzero
   [[ "$(sed 's/^::error title=Plugin tags failed:://' "$OUTPUT")" != *::* ]] || fail "output [$(<"$OUTPUT")]"
 }
 
-test_an_annotation_escapes_a_percent_sign() {
+test_it_escapes_a_percent_sign_in_an_annotation() {
   stub_gh
   run_in_subshell plugin_tags_ensure "$REPO" handoff '100%0A' "$SHA_C"
   assert_out_has '100%250A'
@@ -218,15 +218,15 @@ test_it_refuses_a_sha_that_is_not_forty_hex_digits() {
   run_in_subshell plugin_tags_ensure "$REPO" handoff 0.3.9 'main'
   assert_exit_code_nonzero
   assert_out_has "'main' is not a commit sha"
-  [[ -z "$(created)" ]] || fail "created [$(created)]"
+  [[ -z "$(created_tags)" ]] || fail "created [$(created_tags)]"
 }
 
 test_it_refuses_a_component_containing_a_double_dot() {
   stub_gh
   run_in_subshell plugin_tags_ensure "$REPO" 'hand..off' 0.3.9 "$SHA_C"
   assert_exit_code_nonzero
-  assert_out_has "component 'hand..off' is not a name"
-  [[ -z "$(created)" ]] || fail "created [$(created)]"
+  assert_out_has "component 'hand..off' cannot be part of a tag name"
+  [[ -z "$(created_tags)" ]] || fail "created [$(created_tags)]"
 }
 
 test_it_fails_naming_the_tag_when_creating_it_fails() {
@@ -239,20 +239,20 @@ test_it_fails_naming_the_tag_when_creating_it_fails() {
 
 test_it_fails_when_the_tag_lookup_reply_is_not_json() {
   stub_gh
-  have_tag handoff--v0.3.9 'not-json' raw
+  seed_tag handoff--v0.3.9 'not-json' raw
   run_in_subshell plugin_tags_ensure "$REPO" handoff 0.3.9 "$SHA_C"
   assert_exit_code_nonzero
   assert_out_has 'cannot read handoff--v0.3.9'
-  [[ -z "$(created)" ]] || fail "created [$(created)]"
+  [[ -z "$(created_tags)" ]] || fail "created [$(created_tags)]"
 }
 
 test_it_fails_when_an_annotated_tag_object_cannot_be_read() {
   stub_gh
-  have_tag handoff--v0.3.9 "$SHA_M" tag
+  seed_tag handoff--v0.3.9 "$SHA_E" tag
   run_in_subshell plugin_tags_ensure "$REPO" handoff 0.3.9 "$SHA_C"
   assert_exit_code_nonzero
   assert_out_has 'cannot read handoff--v0.3.9'
-  [[ -z "$(created)" ]] || fail "created [$(created)]"
+  [[ -z "$(created_tags)" ]] || fail "created [$(created_tags)]"
 }
 
 test_it_prints_the_tag_it_would_create_and_creates_none_in_a_dry_run() {
@@ -260,7 +260,7 @@ test_it_prints_the_tag_it_would_create_and_creates_none_in_a_dry_run() {
   PLUGIN_TAGS_DRY_RUN=1 run_in_subshell plugin_tags_ensure "$REPO" handoff 0.3.9 "$SHA_C"
   assert_exit_code 0
   assert_out_has "would create handoff--v0.3.9 $SHA_C"
-  [[ -z "$(created)" ]] || fail "created [$(created)]"
+  [[ -z "$(created_tags)" ]] || fail "created [$(created_tags)]"
 }
 
 # release_outputs <path:version:sha>...: the release-please action's outputs as toJson(steps.release.outputs)
@@ -280,21 +280,21 @@ test_it_tags_every_plugin_a_release_created() {
   stub_gh
   run_in_subshell plugin_tags_release "$REPO" "$(release_outputs "plugins/handoff:0.3.9:$SHA_C" "plugins/meter:0.4.3:$SHA_D")"
   assert_exit_code 0
-  [[ "$(created)" == "handoff--v0.3.9 $SHA_C"$'\n'"meter--v0.4.3 $SHA_D" ]] || fail "created [$(created)]"
+  [[ "$(created_tags)" == "handoff--v0.3.9 $SHA_C"$'\n'"meter--v0.4.3 $SHA_D" ]] || fail "created [$(created_tags)]"
 }
 
 test_it_tags_a_release_of_one_plugin_and_no_other() {
   stub_gh
   run_in_subshell plugin_tags_release "$REPO" "$(release_outputs "plugins/reread:1.0.6:$SHA_C")"
   assert_exit_code 0
-  [[ "$(created)" == "reread--v1.0.6 $SHA_C" ]] || fail "created [$(created)]"
+  [[ "$(created_tags)" == "reread--v1.0.6 $SHA_C" ]] || fail "created [$(created_tags)]"
 }
 
 test_it_creates_nothing_when_no_plugin_was_released() {
   stub_gh
   run_in_subshell plugin_tags_release "$REPO" '{"releases_created":"false","paths_released":"[]"}'
   assert_exit_code 0
-  [[ -z "$(created)" ]] || fail "created [$(created)]"
+  [[ -z "$(created_tags)" ]] || fail "created [$(created_tags)]"
 }
 
 test_it_fails_when_the_release_tag_name_does_not_end_in_the_version() {
@@ -302,7 +302,7 @@ test_it_fails_when_the_release_tag_name_does_not_end_in_the_version() {
   run_in_subshell plugin_tags_release "$REPO" \
     "$(release_outputs "plugins/handoff:0.3.9:$SHA_C" | jq -c '.["plugins/handoff--tag_name"] = "handoff-v9.9.9"')"
   assert_exit_code_nonzero
-  [[ -z "$(created)" ]] || fail "created [$(created)]"
+  [[ -z "$(created_tags)" ]] || fail "created [$(created_tags)]"
 }
 
 test_it_fails_when_a_released_path_has_no_sha_output() {
@@ -311,7 +311,7 @@ test_it_fails_when_a_released_path_has_no_sha_output() {
     "$(release_outputs "plugins/handoff:0.3.9:$SHA_C" | jq -c 'del(.["plugins/handoff--sha"])')"
   assert_exit_code_nonzero
   assert_out_has 'release output for plugins/handoff is incomplete'
-  [[ -z "$(created)" ]] || fail "created [$(created)]"
+  [[ -z "$(created_tags)" ]] || fail "created [$(created_tags)]"
 }
 
 test_it_fails_when_the_outputs_are_not_json() {
@@ -323,22 +323,22 @@ test_it_fails_when_the_outputs_are_not_json() {
 
 test_it_tags_the_remaining_plugins_before_failing_on_one_that_exists_elsewhere() {
   stub_gh
-  have_tag handoff--v0.3.9 "$SHA_M"
+  seed_tag handoff--v0.3.9 "$SHA_E"
   run_in_subshell plugin_tags_release "$REPO" "$(release_outputs "plugins/handoff:0.3.9:$SHA_C" "plugins/meter:0.4.3:$SHA_D")"
   assert_exit_code_nonzero
-  [[ "$(created)" == "meter--v0.4.3 $SHA_D" ]] || fail "created [$(created)]"
+  [[ "$(created_tags)" == "meter--v0.4.3 $SHA_D" ]] || fail "created [$(created_tags)]"
 }
 
-test_a_failed_release_names_the_backfill_command_that_recovers_it() {
+test_it_names_the_backfill_command_that_recovers_a_failed_release() {
   stub_gh
-  have_tag handoff--v0.3.9 "$SHA_M"
+  seed_tag handoff--v0.3.9 "$SHA_E"
   run_in_subshell plugin_tags_release "$REPO" "$(release_outputs "plugins/handoff:0.3.9:$SHA_C")"
   assert_exit_code_nonzero
   assert_out_has 'Re-running the workflow does not retry the tags'
   assert_out_has "scripts/plugin-tags.sh backfill $REPO"
 }
 
-test_a_successful_release_does_not_mention_the_backfill() {
+test_it_does_not_mention_the_backfill_after_a_successful_release() {
   stub_gh
   run_in_subshell plugin_tags_release "$REPO" "$(release_outputs "plugins/handoff:0.3.9:$SHA_C")"
   assert_exit_code 0
@@ -351,7 +351,7 @@ test_it_fails_when_a_released_path_has_no_tag_name_output() {
     "$(release_outputs "plugins/handoff:0.3.9:$SHA_C" | jq -c 'del(.["plugins/handoff--tag_name"])')"
   assert_exit_code_nonzero
   assert_out_has "release output for plugins/handoff is incomplete: tag ''"
-  [[ -z "$(created)" ]] || fail "created [$(created)]"
+  [[ -z "$(created_tags)" ]] || fail "created [$(created_tags)]"
 }
 
 test_it_fails_when_a_released_path_has_no_version_output() {
@@ -360,7 +360,7 @@ test_it_fails_when_a_released_path_has_no_version_output() {
     "$(release_outputs "plugins/handoff:0.3.9:$SHA_C" | jq -c 'del(.["plugins/handoff--version"])')"
   assert_exit_code_nonzero
   assert_out_has "version ''"
-  [[ -z "$(created)" ]] || fail "created [$(created)]"
+  [[ -z "$(created_tags)" ]] || fail "created [$(created_tags)]"
 }
 
 test_it_tags_the_remaining_plugins_before_failing_on_one_with_incomplete_outputs() {
@@ -369,7 +369,7 @@ test_it_tags_the_remaining_plugins_before_failing_on_one_with_incomplete_outputs
     "$(release_outputs "plugins/handoff:0.3.9:$SHA_C" "plugins/meter:0.4.3:$SHA_D" | jq -c 'del(.["plugins/handoff--sha"])')"
   assert_exit_code_nonzero
   assert_out_has "scripts/plugin-tags.sh backfill $REPO"
-  [[ "$(created)" == "meter--v0.4.3 $SHA_D" ]] || fail "created [$(created)]"
+  [[ "$(created_tags)" == "meter--v0.4.3 $SHA_D" ]] || fail "created [$(created_tags)]"
 }
 
 test_it_puts_a_placeholder_in_the_recovery_message_when_the_repo_is_not_owner_slash_name() {
@@ -379,76 +379,76 @@ test_it_puts_a_placeholder_in_the_recovery_message_when_the_repo_is_not_owner_sl
   assert_out_lacks evil
 }
 
-test_backfill_creates_a_double_dash_tag_at_the_commit_of_each_single_dash_tag() {
+test_it_backfills_a_double_dash_tag_at_the_commit_of_each_single_dash_tag() {
   stub_gh
-  have_tag handoff-v0.3.8 "$SHA_C"
-  have_tag meter-v0.4.2 "$SHA_D"
+  seed_tag handoff-v0.3.8 "$SHA_C"
+  seed_tag meter-v0.4.2 "$SHA_D"
   run_in_subshell plugin_tags_backfill "$REPO"
   assert_exit_code 0
-  [[ "$(created | sort)" == "handoff--v0.3.8 $SHA_C"$'\n'"meter--v0.4.2 $SHA_D" ]] || fail "created [$(created)]"
+  [[ "$(created_tags | sort)" == "handoff--v0.3.8 $SHA_C"$'\n'"meter--v0.4.2 $SHA_D" ]] || fail "created [$(created_tags)]"
 }
 
-test_backfill_ignores_tags_that_are_not_release_please_tags() {
+test_it_backfills_nothing_for_tags_that_are_not_release_please_tags() {
   stub_gh
-  have_tag v1.0.0 "$SHA_C"
-  have_tag handoff--v0.3.8 "$SHA_C"
+  seed_tag v1.0.0 "$SHA_C"
+  seed_tag handoff--v0.3.8 "$SHA_C"
   run_in_subshell plugin_tags_backfill "$REPO"
   assert_exit_code 0
-  [[ -z "$(created)" ]] || fail "created [$(created)]"
+  [[ -z "$(created_tags)" ]] || fail "created [$(created_tags)]"
 }
 
-test_backfill_fails_when_an_existing_double_dash_tag_is_at_another_commit() {
+test_it_fails_a_backfill_when_an_existing_double_dash_tag_is_at_another_commit() {
   stub_gh
-  have_tag handoff-v0.3.8 "$SHA_C"
-  have_tag handoff--v0.3.8 "$SHA_D"
+  seed_tag handoff-v0.3.8 "$SHA_C"
+  seed_tag handoff--v0.3.8 "$SHA_D"
   run_in_subshell plugin_tags_backfill "$REPO"
   assert_exit_code_nonzero
   assert_out_has "$SHA_D"
 }
 
-test_backfill_fails_when_the_tags_cannot_be_listed() {
+test_it_fails_a_backfill_when_the_tags_cannot_be_listed() {
   stub_gh
-  have_tag handoff-v0.3.8 "$SHA_C"
+  seed_tag handoff-v0.3.8 "$SHA_C"
   GH_BROKEN=1 run_in_subshell plugin_tags_backfill "$REPO"
   assert_exit_code_nonzero
   assert_out_has "cannot list the tags of $REPO"
 }
 
-test_backfill_dry_run_prints_the_tags_it_would_create_and_creates_none() {
+test_it_prints_the_tags_a_backfill_dry_run_would_create_and_creates_none() {
   stub_gh
-  have_tag reread-v1.0.5 "$SHA_C"
+  seed_tag reread-v1.0.5 "$SHA_C"
   PLUGIN_TAGS_DRY_RUN=1 run_in_subshell plugin_tags_backfill "$REPO"
   assert_exit_code 0
   assert_out_has "would create reread--v1.0.5 $SHA_C"
-  [[ -z "$(created)" ]] || fail "created [$(created)]"
+  [[ -z "$(created_tags)" ]] || fail "created [$(created_tags)]"
 }
 
 test_it_skips_a_backfill_tag_whose_version_does_not_start_with_a_digit() {
   stub_gh
-  have_tag handoff-vnext "$SHA_C"
+  seed_tag handoff-vnext "$SHA_C"
   run_in_subshell plugin_tags_backfill "$REPO"
   assert_exit_code 0
-  [[ -z "$(created)" ]] || fail "created [$(created)]"
+  [[ -z "$(created_tags)" ]] || fail "created [$(created_tags)]"
 }
 
 test_it_backfills_the_other_tags_before_failing_on_one_it_cannot_read() {
   stub_gh
-  have_tag handoff-v0.3.8 "$SHA_M" tag
-  have_tag meter-v0.4.2 "$SHA_D"
+  seed_tag handoff-v0.3.8 "$SHA_E" tag
+  seed_tag meter-v0.4.2 "$SHA_D"
   run_in_subshell plugin_tags_backfill "$REPO"
   assert_exit_code_nonzero
-  [[ "$(created)" == "meter--v0.4.2 $SHA_D" ]] || fail "created [$(created)]"
+  [[ "$(created_tags)" == "meter--v0.4.2 $SHA_D" ]] || fail "created [$(created_tags)]"
 }
 
-test_the_script_run_directly_backfills_from_the_command_line() {
+test_it_backfills_when_the_script_is_run_directly() {
   stub_gh
-  have_tag handoff-v0.3.8 "$SHA_C"
+  seed_tag handoff-v0.3.8 "$SHA_C"
   GH_TOKEN=x run_in_subshell "$BASH" "$REPO_ROOT/scripts/plugin-tags.sh" backfill "$REPO"
   assert_exit_code 0
-  [[ "$(created)" == "handoff--v0.3.8 $SHA_C" ]] || fail "created [$(created)]"
+  [[ "$(created_tags)" == "handoff--v0.3.8 $SHA_C" ]] || fail "created [$(created_tags)]"
 }
 
-test_the_script_run_directly_with_an_unknown_command_fails_with_usage() {
+test_it_fails_with_usage_when_the_script_is_run_directly_with_an_unknown_command() {
   stub_gh
   run_in_subshell "$BASH" "$REPO_ROOT/scripts/plugin-tags.sh" nonsense
   assert_exit_code 2
@@ -457,23 +457,23 @@ test_the_script_run_directly_with_an_unknown_command_fails_with_usage() {
 
 test_it_tags_the_release_in_outputs_when_the_script_runs_directly_with_release() {
   stub_gh
-  OUTPUTS=$(release_outputs "plugins/handoff:0.3.9:$SHA_C") GH_TOKEN=x \
+  RELEASE_PLEASE_OUTPUTS=$(release_outputs "plugins/handoff:0.3.9:$SHA_C") GH_TOKEN=x \
     run_in_subshell "$BASH" "$REPO_ROOT/scripts/plugin-tags.sh" release "$REPO"
   assert_exit_code 0
-  [[ "$(created)" == "handoff--v0.3.9 $SHA_C" ]] || fail "created [$(created)]"
+  [[ "$(created_tags)" == "handoff--v0.3.9 $SHA_C" ]] || fail "created [$(created_tags)]"
 }
 
 test_it_fails_naming_outputs_when_the_script_runs_release_without_outputs() {
   stub_gh
-  run_in_subshell env -u OUTPUTS "$BASH" "$REPO_ROOT/scripts/plugin-tags.sh" release "$REPO"
+  run_in_subshell env -u RELEASE_PLEASE_OUTPUTS "$BASH" "$REPO_ROOT/scripts/plugin-tags.sh" release "$REPO"
   assert_exit_code_nonzero
-  assert_out_has 'OUTPUTS is not set'
-  [[ -z "$(created)" ]] || fail "created [$(created)]"
+  assert_out_has 'RELEASE_PLEASE_OUTPUTS is not set'
+  [[ -z "$(created_tags)" ]] || fail "created [$(created_tags)]"
 }
 
 test_it_fails_with_usage_when_the_script_runs_release_without_a_repo() {
   stub_gh
-  OUTPUTS='{"paths_released":"[]"}' run_in_subshell "$BASH" "$REPO_ROOT/scripts/plugin-tags.sh" release
+  RELEASE_PLEASE_OUTPUTS='{"paths_released":"[]"}' run_in_subshell "$BASH" "$REPO_ROOT/scripts/plugin-tags.sh" release
   assert_exit_code_nonzero
   assert_out_has 'Usage: plugin-tags.sh release <owner/repo>'
 }
@@ -485,13 +485,13 @@ test_it_fails_with_usage_when_the_script_runs_backfill_without_a_repo() {
   assert_out_has 'Usage: plugin-tags.sh backfill <owner/repo>'
 }
 
-test_a_failed_tag_lookup_names_the_tag_the_commit_and_the_cause_in_one_annotation() {
+test_it_names_the_tag_the_commit_and_the_cause_in_one_annotation_when_a_lookup_fails() {
   stub_gh
   GH_BROKEN=1 run_in_subshell plugin_tags_ensure "$REPO" handoff 0.3.9 "$SHA_C"
   assert_error_line_has handoff--v0.3.9 "$SHA_C" 'HTTP 502'
 }
 
-test_a_multi_line_gh_failure_stays_on_the_one_annotation_line() {
+test_it_keeps_a_multi_line_gh_failure_on_the_one_annotation_line() {
   stub_gh
   GH_FAIL_TEXT=$'gh: boom\n::warning::pwned %0A::add-mask::x' run_in_subshell plugin_tags_ensure "$REPO" handoff 0.3.9 "$SHA_C"
   assert_exit_code_nonzero
@@ -501,106 +501,106 @@ test_a_multi_line_gh_failure_stays_on_the_one_annotation_line() {
   assert_out_has 'pwned %250A'
 }
 
-test_a_failed_create_names_the_cause_from_gh_in_the_annotation() {
+test_it_names_the_cause_from_gh_when_a_create_fails() {
   stub_gh
   GH_POST_BROKEN=1 run_in_subshell plugin_tags_ensure "$REPO" handoff 0.3.9 "$SHA_C"
   assert_error_line_has "cannot create handoff--v0.3.9 at $SHA_C" 'HTTP 422'
 }
 
-test_a_refused_component_names_the_version_and_commit_it_was_for() {
+test_it_names_the_version_and_commit_of_a_refused_component() {
   stub_gh
   run_in_subshell plugin_tags_ensure "$REPO" 'hand off' 0.3.9 "$SHA_C"
   assert_error_line_has 'hand off--v0.3.9' "$SHA_C"
 }
 
-test_a_tag_whose_ref_names_no_sha_fails_instead_of_reading_as_a_commit_named_null() {
+test_it_fails_on_a_tag_whose_ref_names_no_sha_instead_of_reading_a_commit_named_null() {
   stub_gh
-  have_tag handoff--v0.3.9 '{"object":{"type":"commit"}}' raw
+  seed_tag handoff--v0.3.9 '{"object":{"type":"commit"}}' raw
   run_in_subshell plugin_tags_ensure "$REPO" handoff 0.3.9 "$SHA_C"
   assert_exit_code_nonzero
   assert_out_lacks 'already exists at null'
   assert_error_line_has 'cannot read handoff--v0.3.9' 'not a commit'
-  [[ -z "$(created)" ]] || fail "created [$(created)]"
+  [[ -z "$(created_tags)" ]] || fail "created [$(created_tags)]"
 }
 
-test_an_unreadable_annotated_tag_object_names_the_object_in_the_annotation() {
+test_it_names_the_object_when_an_annotated_tag_object_is_unreadable() {
   stub_gh
-  have_tag handoff--v0.3.9 "$SHA_M" tag
+  seed_tag handoff--v0.3.9 "$SHA_E" tag
   run_in_subshell plugin_tags_ensure "$REPO" handoff 0.3.9 "$SHA_C"
-  assert_error_line_has 'cannot read handoff--v0.3.9' "$SHA_M" 'HTTP 404'
+  assert_error_line_has 'cannot read handoff--v0.3.9' "$SHA_E" 'HTTP 404'
 }
 
-test_a_release_tag_name_without_the_version_suffix_is_named_as_such() {
+test_it_names_a_release_tag_that_lacks_the_version_suffix() {
   stub_gh
   run_in_subshell plugin_tags_release "$REPO" \
     "$(release_outputs "plugins/handoff:0.3.9:$SHA_C" | jq -c '.["plugins/handoff--tag_name"] = "handoff-v9.9.9"')"
   assert_error_line_has "'handoff-v9.9.9'" 'does not end in -v0.3.9' "$SHA_C"
 }
 
-test_unreadable_release_outputs_still_name_the_backfill_command() {
+test_it_names_the_backfill_command_when_the_release_outputs_are_unreadable() {
   stub_gh
   run_in_subshell plugin_tags_release "$REPO" 'not json'
   assert_exit_code_nonzero
   assert_error_line_has "scripts/plugin-tags.sh backfill $REPO"
 }
 
-test_a_successful_release_ends_with_a_summary_of_the_tags_it_created() {
+test_it_ends_a_successful_release_with_a_summary_of_the_tags_it_created() {
   stub_gh
-  have_tag meter--v0.4.3 "$SHA_D"
+  seed_tag meter--v0.4.3 "$SHA_D"
   run_in_subshell plugin_tags_release "$REPO" "$(release_outputs "plugins/handoff:0.3.9:$SHA_C" "plugins/meter:0.4.3:$SHA_D")"
   assert_exit_code 0
   [[ "$(tail -n 1 "$OUTPUT")" == 'Plugin tags: created: handoff--v0.3.9; already in place: meter--v0.4.3' ]] \
     || fail "last line [$(tail -n 1 "$OUTPUT")]"
 }
 
-test_a_release_with_no_paths_says_it_created_none() {
+test_it_says_it_created_none_for_a_release_with_no_paths() {
   stub_gh
   run_in_subshell plugin_tags_release "$REPO" '{"releases_created":"true","paths_released":"[]"}'
   assert_exit_code 0
   assert_out_has 'Plugin tags: created: none; already in place: none'
 }
 
-test_a_failed_release_summary_says_some_failed() {
+test_it_says_some_failed_in_the_summary_of_a_failed_release() {
   stub_gh
-  have_tag handoff--v0.3.9 "$SHA_M"
+  seed_tag handoff--v0.3.9 "$SHA_E"
   run_in_subshell plugin_tags_release "$REPO" "$(release_outputs "plugins/handoff:0.3.9:$SHA_C" "plugins/meter:0.4.3:$SHA_D")"
   assert_out_has 'Plugin tags: created: meter--v0.4.3; already in place: none; some failed'
 }
 
-test_a_backfill_dry_run_summary_lists_what_it_would_create() {
+test_it_lists_what_it_would_create_in_the_summary_of_a_backfill_dry_run() {
   stub_gh
-  have_tag reread-v1.0.5 "$SHA_C"
+  seed_tag reread-v1.0.5 "$SHA_C"
   PLUGIN_TAGS_DRY_RUN=1 run_in_subshell plugin_tags_backfill "$REPO"
   assert_out_has 'Plugin tags: would create: reread--v1.0.5; already in place: none'
 }
 
-test_a_failed_tag_listing_names_the_cause_in_the_annotation() {
+test_it_names_the_cause_when_the_tag_listing_fails() {
   stub_gh
   GH_BROKEN=1 run_in_subshell plugin_tags_backfill "$REPO"
   assert_error_line_has "cannot list the tags of $REPO" 'HTTP 502'
 }
 
-test_a_backfill_tag_it_cannot_read_is_annotated_with_the_tag_it_would_have_made() {
+test_it_annotates_a_backfill_tag_it_cannot_read_with_the_tag_it_would_have_made() {
   stub_gh
-  have_tag handoff-v0.3.8 "$SHA_M" tag
+  seed_tag handoff-v0.3.8 "$SHA_E" tag
   run_in_subshell plugin_tags_backfill "$REPO"
-  assert_error_line_has 'cannot read tag handoff-v0.3.8' 'handoff--v0.3.8 was not created' "$SHA_M"
+  assert_error_line_has 'cannot read tag handoff-v0.3.8' 'handoff--v0.3.8 was not created' "$SHA_E"
 }
 
-test_a_failed_direct_release_run_annotates_the_failure_and_the_recovery() {
+test_it_annotates_the_failure_and_the_recovery_of_a_failed_direct_release_run() {
   stub_gh
-  have_tag handoff--v0.3.9 "$SHA_M"
-  OUTPUTS=$(release_outputs "plugins/handoff:0.3.9:$SHA_C") GH_TOKEN=x \
+  seed_tag handoff--v0.3.9 "$SHA_E"
+  RELEASE_PLEASE_OUTPUTS=$(release_outputs "plugins/handoff:0.3.9:$SHA_C") GH_TOKEN=x \
     run_in_subshell "$BASH" "$REPO_ROOT/scripts/plugin-tags.sh" release "$REPO"
   assert_exit_code 1
-  assert_error_line_has handoff--v0.3.9 "$SHA_M" "$SHA_C"
+  assert_error_line_has handoff--v0.3.9 "$SHA_E" "$SHA_C"
   assert_error_line_has "scripts/plugin-tags.sh backfill $REPO"
   [[ "$(count_workflow_commands)" == 2 ]] || fail "expected two annotations in [$(<"$OUTPUT")]"
 }
 
-test_a_successful_direct_release_run_prints_its_summary() {
+test_it_prints_the_summary_of_a_successful_direct_release_run() {
   stub_gh
-  OUTPUTS=$(release_outputs "plugins/handoff:0.3.9:$SHA_C") GH_TOKEN=x \
+  RELEASE_PLEASE_OUTPUTS=$(release_outputs "plugins/handoff:0.3.9:$SHA_C") GH_TOKEN=x \
     run_in_subshell "$BASH" "$REPO_ROOT/scripts/plugin-tags.sh" release "$REPO"
   assert_exit_code 0
   assert_out_has 'Plugin tags: created: handoff--v0.3.9; already in place: none'

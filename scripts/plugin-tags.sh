@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Adds a <component>--v<version> tag beside each <component>-v<version> tag release-please creates.
+# Adds a <name>--v<version> tag beside each <name>-v<version> tag release-please creates. In this
+# script the `component` is the plugin name.
 # The Claude Code engine resolves a plugin dependency's version range against `<name>--v<version>`
 # tags (`claude plugin tag`), and release-please's own tag format must not change, so both exist.
 # Sourced by .github/tests/plugin-tags.test.sh; run directly by .github/workflows/release-please.yml:
-#   plugin-tags.sh release <owner/repo>    reads the release-please action's outputs from $OUTPUTS
-#   plugin-tags.sh backfill <owner/repo>   tags every existing <component>-v<version> tag
+#   plugin-tags.sh release <owner/repo>    reads the release-please action's outputs from $RELEASE_PLEASE_OUTPUTS
+#   plugin-tags.sh backfill <owner/repo>   tags every existing <name>-v<version> tag
 #                                          (PLUGIN_TAGS_DRY_RUN=1 only prints what it would create)
 # Needs gh, jq and GH_TOKEN with contents: write. Tags are made through the refs API, so no clone
 # and no git identity are needed.
@@ -23,9 +24,9 @@ plugin_tags_error() {
   printf '::error title=Plugin tags failed::%s\n' "$message"
 }
 
-# plugin_tags_is_name_part <string>: succeeds when <string> is a non-empty run of letters, digits, `.`,
+# plugin_tags_is_ref_safe <string>: succeeds when <string> is a non-empty run of letters, digits, `.`,
 # `_` and `-`, so it can be part of a tag ref without climbing out of refs/tags/.
-plugin_tags_is_name_part() {
+plugin_tags_is_ref_safe() {
   [[ "$1" =~ ^[A-Za-z0-9._-]+$ && "$1" != *..* ]]
 }
 
@@ -34,43 +35,43 @@ plugin_tags_is_name_part() {
 # it prints the cause instead of a commit (its caller captures stdout and puts the cause in the
 # annotation; nothing goes to stderr, where a line of gh's output could read as a workflow command).
 plugin_tags_commit_of() {
-  local response type sha
+  local response object_type sha
   response=$(gh api "repos/$1/git/ref/tags/$2" 2>&1) || {
     [[ "$response" == *'HTTP 404'* ]] && return 3
     echo "${response:-gh api failed with no output}"
     return 1
   }
-  type=$(jq -r '.object.type // empty' <<<"$response" 2>/dev/null) \
+  object_type=$(jq -r '.object.type // empty' <<<"$response" 2>/dev/null) \
     && sha=$(jq -r '.object.sha // empty' <<<"$response" 2>/dev/null) \
     || { echo "the ref API reply is not JSON: $response"; return 1; }
-  if [[ "$type" == tag ]]; then
+  if [[ "$object_type" == tag ]]; then
     response=$(gh api "repos/$1/git/tags/$sha" 2>&1) \
       || { echo "cannot read the annotated tag object $sha: ${response:-gh api failed with no output}"; return 1; }
-    type=$(jq -r '.object.type // empty' <<<"$response" 2>/dev/null) \
+    object_type=$(jq -r '.object.type // empty' <<<"$response" 2>/dev/null) \
       && sha=$(jq -r '.object.sha // empty' <<<"$response" 2>/dev/null) \
       || { echo "the annotated tag object reply is not JSON: $response"; return 1; }
   fi
-  [[ "$type" == commit && "$sha" =~ ^[0-9a-f]{40}$ ]] \
-    || { echo "it points at a ${type:-missing} object '$sha', not a commit"; return 1; }
+  [[ "$object_type" == commit && "$sha" =~ ^[0-9a-f]{40}$ ]] \
+    || { echo "it points at a ${object_type:-missing} object '$sha', not a commit"; return 1; }
   echo "$sha"
 }
 
-# plugin_tags_ensure <repo> <component> <version> <sha>: makes <component>--v<version> point at <sha>.
+# plugin_tags_ensure <repo> <component> <version> <sha>: makes <name>--v<version> point at <sha>.
 # An existing tag at <sha> is left alone; one anywhere else is an error naming both commits.
 plugin_tags_ensure() {
-  local repo=$1 component=$2 version=$3 sha=$4 tag existing reply status=0
+  local repo=$1 component=$2 version=$3 sha=$4 tag existing_sha reply lookup_status=0
   local wanted="tag $component--v$version at $sha"
-  plugin_tags_is_name_part "$component" || { plugin_tags_error "component '$component' is not a name, so no $wanted"; return 1; }
-  plugin_tags_is_name_part "$version" || { plugin_tags_error "version '$version' is not a version, so no $wanted"; return 1; }
+  plugin_tags_is_ref_safe "$component" || { plugin_tags_error "component '$component' cannot be part of a tag name, so no $wanted"; return 1; }
+  plugin_tags_is_ref_safe "$version" || { plugin_tags_error "version '$version' cannot be part of a tag name, so no $wanted"; return 1; }
   [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { plugin_tags_error "'$sha' is not a commit sha, so no $wanted"; return 1; }
   tag=$component--v$version
-  existing=$(plugin_tags_commit_of "$repo" "$tag") || status=$?
-  if (( status == 0 )); then
-    [[ "$existing" == "$sha" ]] && { echo "$tag already at $sha"; PLUGIN_TAGS_KEPT="${PLUGIN_TAGS_KEPT:-} $tag"; return 0; }
-    plugin_tags_error "$tag already exists at $existing, not at $sha; it was left alone"
+  existing_sha=$(plugin_tags_commit_of "$repo" "$tag") || lookup_status=$?
+  if (( lookup_status == 0 )); then
+    [[ "$existing_sha" == "$sha" ]] && { echo "$tag already at $sha"; PLUGIN_TAGS_KEPT="${PLUGIN_TAGS_KEPT:-} $tag"; return 0; }
+    plugin_tags_error "$tag already exists at $existing_sha, not at $sha; it was left alone"
     return 1
   fi
-  (( status == 3 )) || { plugin_tags_error "cannot read $tag to create it at $sha: $existing"; return 1; }
+  (( lookup_status == 3 )) || { plugin_tags_error "cannot read $tag to create it at $sha: $existing_sha"; return 1; }
   if [[ -n "${PLUGIN_TAGS_DRY_RUN:-}" ]]; then
     echo "would create $tag $sha"
     PLUGIN_TAGS_CREATED="${PLUGIN_TAGS_CREATED:-} $tag"
@@ -134,35 +135,35 @@ plugin_tags_recovery_message() {
   echo "Re-running the workflow does not retry the tags. Run GH_TOKEN=\$(gh auth token) scripts/plugin-tags.sh backfill $repo from a checkout of main."
 }
 
-# plugin_tags_backfill <repo>: runs plugin_tags_ensure for every <component>-v<version> tag, at the
+# plugin_tags_backfill <repo>: runs plugin_tags_ensure for every <name>-v<version> tag, at the
 # commit that tag points at (not at HEAD).
 plugin_tags_backfill() {
-  local repo=$1 names name component version sha read_status status=0
+  local repo=$1 tag_names tag_name component version sha read_status status=0
   # --jq rather than a pipe into jq: sourced by its test, this runs without pipefail, and a failed
   # listing must not read as a repository with no tags.
-  names=$(gh api --paginate "repos/$repo/git/matching-refs/tags/" --jq '.[].ref | ltrimstr("refs/tags/")' 2>&1) \
-    || { plugin_tags_error "cannot list the tags of $repo: ${names:-gh api failed with no output}"; return 1; }
-  while IFS= read -r name; do
-    [[ "$name" != *--v* && "$name" =~ ^(.+)-v([0-9].*)$ ]] || continue
+  tag_names=$(gh api --paginate "repos/$repo/git/matching-refs/tags/" --jq '.[].ref | ltrimstr("refs/tags/")' 2>&1) \
+    || { plugin_tags_error "cannot list the tags of $repo: ${tag_names:-gh api failed with no output}"; return 1; }
+  while IFS= read -r tag_name; do
+    [[ "$tag_name" != *--v* && "$tag_name" =~ ^(.+)-v([0-9].*)$ ]] || continue
     component=${BASH_REMATCH[1]}
     version=${BASH_REMATCH[2]}
     read_status=0
-    sha=$(plugin_tags_commit_of "$repo" "$name") || read_status=$?
+    sha=$(plugin_tags_commit_of "$repo" "$tag_name") || read_status=$?
     if (( read_status != 0 )); then
       (( read_status != 3 )) || sha='not found (deleted after the tag list was read?)'
-      plugin_tags_error "cannot read tag $name, so $component--v$version was not created: $sha"
+      plugin_tags_error "cannot read tag $tag_name, so $component--v$version was not created: $sha"
       status=1
       continue
     fi
     plugin_tags_ensure "$repo" "$component" "$version" "$sha" || status=1
-  done <<<"$names"
+  done <<<"$tag_names"
   plugin_tags_summary "$status"
   return "$status"
 }
 
 plugin_tags_main() {
   case "${1:-}" in
-    release) plugin_tags_release "${2:?Usage: plugin-tags.sh release <owner/repo>}" "${OUTPUTS:?OUTPUTS is not set}" ;;
+    release) plugin_tags_release "${2:?Usage: plugin-tags.sh release <owner/repo>}" "${RELEASE_PLEASE_OUTPUTS:?RELEASE_PLEASE_OUTPUTS is not set}" ;;
     backfill) plugin_tags_backfill "${2:?Usage: plugin-tags.sh backfill <owner/repo>}" ;;
     *) echo "Usage: plugin-tags.sh release|backfill <owner/repo>" >&2; return 2 ;;
   esac

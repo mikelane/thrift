@@ -75,5 +75,5 @@ jobs:
         if: steps.release.outputs.releases_created == 'true'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          OUTPUTS: ${{ toJSON(steps.release.outputs) }}
+          RELEASE_PLEASE_OUTPUTS: ${{ toJSON(steps.release.outputs) }}
         run: scripts/plugin-tags.sh release "$GITHUB_REPOSITORY"
