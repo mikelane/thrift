@@ -33,6 +33,9 @@ export function registerThriftNoun(on: On, state: SessionState): void {
 
   on('thrift.advise', async ($, e) => {
     const [rateLimits, now] = await Promise.all([readRateLimits($), $.clock.now()])
+    // A reading with no push seen yet (the plugin restarted, or none has come) counts as received now, so it goes stale
+    // 5 minutes later if no push arrives. Later calls leave it alone.
+    if (state.lastMeasureAt === undefined && rateLimits.length > 0) state.lastMeasureAt = now
     const advice = adviseConcurrency({ args: e, rateLimits, now, sampledAt: state.lastMeasureAt })
     await writeAdviseRecord($, state, adviseTriggerValues(normalizeAdviceArgs(e).current, advice))
     return { value: advice }

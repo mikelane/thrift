@@ -154,6 +154,52 @@ describe('the thrift.advise hook', () => {
   })
 })
 
+describe('the first reading with no push', () => {
+  test('It sets sampledAt to now on the first call with a non-empty reading and no push', WITH_CONSUMER, async ($, on) => {
+    const world = install($, on)
+    world.rateLimits = [fiveHour(world, 20, 50)]
+    await startSession($)
+    const calledAt = new Date(world.clock.now()).toISOString()
+    expect((await advise($, world, { current: 2 })).sampledAt).toBe(calledAt)
+  })
+
+  test('It answers reason unknown a call more than 5 minutes later with no push in between', WITH_CONSUMER, async ($, on) => {
+    const world = install($, on)
+    world.rateLimits = [fiveHour(world, 20, 50)]
+    await startSession($)
+    await advise($, world, { current: 2 })
+    await world.clock.advance(6 * MINUTE)
+    world.rateLimits = [fiveHour(world, 20, 50)]
+    expect(await advise($, world, { current: 2 })).toMatchObject({ workers: 2, reason: 'unknown' })
+  })
+
+  test('It does not advance sampledAt on a later call', WITH_CONSUMER, async ($, on) => {
+    const world = install($, on)
+    world.rateLimits = [fiveHour(world, 20, 50)]
+    await startSession($)
+    const first = await advise($, world, { current: 2 })
+    await world.clock.advance(MINUTE)
+    world.rateLimits = [fiveHour(world, 20, 50)]
+    expect((await advise($, world, { current: 2 })).sampledAt).toBe(first.sampledAt)
+  })
+
+  test('It leaves sampledAt unset after a call with an empty reading', WITH_CONSUMER, async ($, on) => {
+    const world = install($, on)
+    await startSession($)
+    expect((await advise($, world, { current: 2 })).sampledAt).toBeUndefined()
+  })
+
+  test('It starts the clock on the first non-empty reading after an empty one', WITH_CONSUMER, async ($, on) => {
+    const world = install($, on)
+    await startSession($)
+    await advise($, world, { current: 2 })
+    await world.clock.advance(10 * MINUTE)
+    world.rateLimits = [fiveHour(world, 20, 50)]
+    const calledAt = new Date(world.clock.now()).toISOString()
+    expect(await advise($, world, { current: 2 })).toMatchObject({ reason: 'ramp_up', sampledAt: calledAt })
+  })
+})
+
 describe('the advise decision record', () => {
   test('It writes one record with component handoff, mode active and action advise', WITH_CONSUMER, async ($, on) => {
     const world = install($, on)

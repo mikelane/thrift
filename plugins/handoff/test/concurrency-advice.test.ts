@@ -202,3 +202,16 @@ test('It returns max from clampWorkers above the range', () => {
 test('It returns min from clampWorkers below the range', () => {
   expect(clampWorkers(0, 1, 4)).toBe(1)
 })
+
+const clampedRampCases: Array<[string, AdviceArgs, ReturnType<typeof fiveHour>, number]> = [
+  ['step_down from a count above max', { current: 6, max: 4 }, fiveHour(70, 50), 4],
+  ['step_down from a count far above max', { current: 9, max: 4, step: 2 }, fiveHour(70, 50), 4],
+  ['ramp_up from a count below min', { current: 0, min: 3 }, fiveHour(10, 50), 3],
+  ['ramp_up from a count far below min', { current: 0, min: 3, step: 1 }, fiveHour(10, 50), 3],
+]
+
+for (const [name, args, limit, workers] of clampedRampCases) {
+  test(`It returns workers ${workers} within min and max for ${name}`, () => {
+    expect(advise(args, [limit]).workers).toBe(workers)
+  })
+}

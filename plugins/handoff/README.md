@@ -570,12 +570,15 @@ The advisor reads `$.session.usage().rateLimits` at the moment of the call and a
   clear.
 - **Unknown.** An empty `rateLimits` (headless sessions, and accounts that report none), or a
   reading whose last `session.measure` push is more than 5 minutes old, answers
-  `clamp(current, min, max)` with reason `unknown`. Unknown never raises the count. A reading with
-  no push recorded yet is taken as current. The ceiling is checked first, so a stale reading over
+  `clamp(current, min, max)` with reason `unknown`. Unknown never raises the count. A non-empty reading
+  with no push recorded yet (none has come, or the plugin restarted) counts as received at the first
+  call that sees it, so it goes stale 5 minutes later unless a push arrives. Later calls do not
+  move that time; an empty reading does not set it. The ceiling is checked first, so a stale reading over
   the ceiling still stops new starts.
-- **Ramp.** Pace below zero answers `min(max, current + step)` (`ramp_up`), above zero
-  `max(min, current - step)` (`step_down`), and zero, or no window with a pace, holds the count
-  (`hold`, clamped).
+- **Ramp.** Pace below zero answers `current + step` (`ramp_up`), above zero
+  `current - step` (`step_down`), and zero, or no window with a pace, holds `current` (`hold`).
+  Every answer except the ceiling's `0` is clamped to `[min, max]`, so a `current` outside the range
+  comes back inside it.
 
 `sampledAt` is the time of the last `session.measure` push, as an ISO 8601 string, when one has been
 seen. A `/clear` does not reset it.

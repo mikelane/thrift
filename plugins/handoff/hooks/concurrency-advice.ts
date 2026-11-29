@@ -88,8 +88,8 @@ type Input = {
 const rampFrom = (settled: Settled, governing: Governing | undefined): Pick<Advice, 'workers' | 'reason'> => {
   const { current, min, max, step } = settled
   if (governing === undefined || Math.abs(governing.pace) < PACE_TOLERANCE) return { workers: clampWorkers(current, min, max), reason: 'hold' }
-  if (governing.pace < 0) return { workers: Math.min(max, current + step), reason: 'ramp_up' }
-  return { workers: Math.max(min, current - step), reason: 'step_down' }
+  if (governing.pace < 0) return { workers: clampWorkers(current + step, min, max), reason: 'ramp_up' }
+  return { workers: clampWorkers(current - step, min, max), reason: 'step_down' }
 }
 
 export const adviseConcurrency = ({ args, rateLimits, now, sampledAt }: Input): Advice => {
