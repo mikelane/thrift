@@ -48,11 +48,16 @@ specific to this repo.
     of letters, digits, `.`, `_` and `-` is named; any other is left out, so a PR file path can't put
     `%`, `,`, `:` or a workflow command in a title. A PR with no such path names none. This covers
     the merged notice, the closed-without-merging notice, and the refusal warnings and failure
-    errors that come after the file list is read (`release_merge_set_plugin_label`). Annotations
-    raised before that name only the number: the sweep's (`CI concluded failure`, `cannot read the
-    CI runs`, skipped decoy runs; #219 tracks naming plugins there), the CI path's "not the latest
-    CI run" warning, and the errors for a PR or file list that could not be fetched (the sweep has
-    no file list without an extra API call per PR). Two failures name no PR,
+    errors that come after the file list is read (`release_merge_set_plugin_label`). The sweep
+    names them too: for a PR it is about to annotate (`CI concluded failure`, `cannot read the CI
+    runs`, skipped decoy runs) it reads the PR's file list first (`release_merge_sweep_label_pr`,
+    one files-API call, only for those PRs). A file list that cannot be fetched or read names no
+    plugin, leaves the annotation as it was, prints one plain stderr line (`PR #N: cannot list its
+    changed files; its annotations name no plugin`, or `cannot read` for a list that does not
+    parse; not an annotation) and never turns the job red; the label is cleared for each PR.
+    Annotations raised before the file list is known name only the number: the CI path's "not the
+    latest CI run" warning, and the errors for a PR or file list that could not be fetched (there
+    is no file list yet). Two failures name no PR,
     `Release PR sweep failed` and `Release merge failed`; the latter is also what a lib sibling that
     is missing or unreadable writes, naming the file. A sibling that fails while loading (a syntax
     error, a failing command, an unset variable) stops the step non-zero before the gate with no

@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Sourced by release-merge-lib.sh: the CI-run lookups and the sweep of the release-merge gate.
+# It calls back into release-merge-lib.sh (release_merge_changed_files) and uses the label and
+# title helpers of release-merge-failure.sh, so it is only usable once the lib has loaded both.
 
 # release_merge_run_record_verdict <repo> <run-id> <number> <base>: reports, as its return code, whether
 # the CI run <run-id> recorded that it ran for pull request <number> into <base>. ci.yml's pr-record
@@ -164,6 +166,27 @@ release_merge_ci_outcome() {
   esac
 }
 
+# release_merge_sweep_label_pr <repo> <number>: names the plugins PR <number> changes in the
+# annotations that follow (release_merge_set_plugin_label), starting from no plugin so one PR's
+# plugins never reach the next. The files API costs a call, so the sweep asks only for a PR it is
+# about to annotate. A file list that cannot be fetched or read leaves the label empty, and the
+# annotation as it was before plugins were named; it never fails the sweep, and says so on stderr
+# in a plain line (not an annotation, so it neither shows in the run summary nor skips the PR).
+release_merge_sweep_label_pr() {
+  local files_json changed_files
+  release_merge_clear_plugin_label
+  files_json=$(gh api --paginate "repos/$1/pulls/$2/files" </dev/null 2>/dev/null) || {
+    echo "PR #$2: cannot list its changed files; its annotations name no plugin" >&2
+    return 0
+  }
+  changed_files=$(release_merge_changed_files <<<"$files_json" 2>/dev/null) || {
+    echo "PR #$2: cannot read its changed files; its annotations name no plugin" >&2
+    return 0
+  }
+  release_merge_set_plugin_label /dev/stdin <<<"$changed_files" 2>/dev/null
+  return 0
+}
+
 # release_merge_sweep_warn_decoys <number>: prints a warning annotation, on stderr, for each run
 # release_merge_ci_outcome skipped because its pr-record names another PR (a CI run a base branch put
 # on this release head, issue #117). The line carries a base ref a fork controls, so % is escaped.
@@ -196,6 +219,11 @@ release_merge_sweep() (
         local lookup_failed=0
         while read -r number sha ref; do
           release_merge_ci_outcome "$1" "$sha" "$ref" "$number" "$2" && ci_status=0 || ci_status=$?
+          release_merge_clear_plugin_label
+          # Every status the case below annotates (4 and the catch-all), i.e. all but 0, 1 and 3.
+          if [[ -n "$release_merge_ci_decoy_runs" || "$ci_status" != [013] ]]; then
+            release_merge_sweep_label_pr "$1" "$number"
+          fi
           release_merge_sweep_warn_decoys "$number"
           case "$ci_status" in
             0) echo "$number $sha $release_merge_ci_run_id" ;;

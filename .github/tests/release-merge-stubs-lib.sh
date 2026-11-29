@@ -32,7 +32,9 @@ write_pr() {
 # (the other trigger got there first), and printing merge.error as its stderr ("merge refused"
 # when it is empty). Each Actions route (the CI runs, a run's artifact list, an
 # artifact's zip) records the GH_TOKEN it was called with in its own file (runs-token,
-# artifacts-token, zip-token), so a test can check every one of them used the runs token.
+# artifacts-token, zip-token), so a test can check every one of them used the runs token. The
+# pull request list with a query and a pull request's files log their paths to pulls-paths and
+# files-paths, so a test can check which of those calls were made.
 stub_gh() {
   printf '%s\n' \
     '#!/usr/bin/env bash' \
@@ -67,7 +69,7 @@ stub_gh() {
     '    [[ -e "$dir/record-$artifact.error" ]] && { echo "HTTP 500" >&2; exit 1; }' \
     '    cat "$dir/record-$artifact.zip" ;;' \
     '  */pulls) jq -r ".[0].number // empty" "$dir/pulls.json" ;;' \
-    '  */pulls/*/files) require_paginate; cat "$dir/files-$(basename "$(dirname "$path")").json" ;;' \
+    '  */pulls/*/files) require_paginate; echo "$path" >>"$dir/files-paths"; cat "$dir/files-$(basename "$(dirname "$path")").json" ;;' \
     '  */pulls\?*) require_paginate; echo "$path" >>"$dir/pulls-paths"; [[ -e "$dir/pulls.error" ]] && { echo "HTTP 500" >&2; exit 1; }; cat "$dir/pulls.json" ;;' \
     '  */pulls/*) cat "$dir/pr-${path##*/}.json" ;;' \
     '  *) echo "unexpected gh call: $*" >&2; exit 1 ;;' \
