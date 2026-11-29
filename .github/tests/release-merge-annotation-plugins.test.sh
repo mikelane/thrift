@@ -161,4 +161,60 @@ merge_step_for_prs_111_and_112() {
   release_merge_pr_if_gate_passes 112 "$SHA_B" 212
 }
 
+# sweep_stderr: runs the sweep against the staged PRs and leaves its stderr in $TEST_DIR/sweep-err.
+sweep_stderr() {
+  stub_gh
+  release_merge_sweep "$REPO" main >/dev/null 2>"$TEST_DIR/sweep-err"
+}
+
+test_the_sweep_ci_failure_warning_names_the_plugin() {
+  stage_release_pr 111 "$SHA_A" handoff failure
+  sweep_stderr
+  assert_file_has "$TEST_DIR/sweep-err" "::warning title=Release PR #111 (handoff) not merged::CI concluded failure at $SHA_A"
+}
+
+test_the_sweep_ci_failure_warning_names_each_plugin_of_a_multi_plugin_pr() {
+  stage_release_pr 111 "$SHA_A" handoff failure
+  stage_files 111 plugins/meter/CHANGELOG.md plugins/handoff/CHANGELOG.md
+  sweep_stderr
+  assert_file_has "$TEST_DIR/sweep-err" "::warning title=Release PR #111 (handoff%2C meter) not merged::CI concluded failure at $SHA_A"
+}
+
+test_the_sweep_cannot_read_the_ci_runs_error_names_the_plugin() {
+  stage_release_pr 111 "$SHA_A" handoff success
+  : >"$TEST_DIR/runs-$SHA_A.error"
+  sweep_stderr
+  assert_file_has "$TEST_DIR/sweep-err" "::error title=Release PR #111 (handoff) not merged::cannot read the CI runs at $SHA_A"
+}
+
+test_the_sweep_decoy_run_warning_names_the_plugin() {
+  stage_release_pr 111 "$SHA_A" handoff success
+  write_runs "$SHA_A" \
+    "CI completed success 2026-10-18T10:00:00Z .github/workflows/ci.yml $REPO $RELEASE_BRANCH 999 1" \
+    "CI completed success 2026-10-18T09:00:00Z .github/workflows/ci.yml $REPO $RELEASE_BRANCH 111 111"
+  sweep_stderr
+  assert_file_has "$TEST_DIR/sweep-err" "::warning title=Release PR #111 (handoff) skipped a CI run for another PR::run 1 has"
+}
+
+test_the_sweep_names_no_plugin_when_the_file_list_cannot_be_read() {
+  stage_release_pr 111 "$SHA_A" handoff failure
+  rm "$TEST_DIR/files-111.json"
+  sweep_stderr
+  assert_file_has "$TEST_DIR/sweep-err" "::warning title=Release PR #111 not merged::CI concluded failure at $SHA_A"
+}
+
+test_a_failed_file_read_does_not_fail_the_sweep() {
+  stage_release_pr 111 "$SHA_A" handoff failure
+  rm "$TEST_DIR/files-111.json"
+  sweep_stderr || fail "the sweep exited $?"
+}
+
+test_the_sweep_plugins_of_one_pr_do_not_carry_over_to_the_next() {
+  stage_release_pr 111 "$SHA_A" handoff failure
+  stage_release_pr 112 "$SHA_B" meter failure
+  rm "$TEST_DIR/files-112.json"
+  sweep_stderr
+  assert_file_has "$TEST_DIR/sweep-err" "::warning title=Release PR #112 not merged::CI concluded failure at $SHA_B"
+}
+
 run_tests "$@"

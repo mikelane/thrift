@@ -164,6 +164,20 @@ release_merge_ci_outcome() {
   esac
 }
 
+# release_merge_sweep_label_pr <repo> <number>: names the plugins PR <number> changes in the
+# annotations that follow (release_merge_set_plugin_label), starting from no plugin so one PR's
+# plugins never reach the next. The files API costs a call, so the sweep asks only for a PR it is
+# about to annotate. A file list that cannot be fetched or read leaves the label empty, and the
+# annotation as it was before plugins were named; it never fails the sweep.
+release_merge_sweep_label_pr() {
+  local raw changed
+  release_merge_clear_plugin_label
+  raw=$(gh api --paginate "repos/$1/pulls/$2/files" 2>/dev/null) || return 0
+  changed=$(release_merge_changed_files <<<"$raw" 2>/dev/null) || return 0
+  release_merge_set_plugin_label <(printf '%s\n' "$changed") 2>/dev/null || release_merge_clear_plugin_label
+  return 0
+}
+
 # release_merge_sweep_warn_decoys <number>: prints a warning annotation, on stderr, for each run
 # release_merge_ci_outcome skipped because its pr-record names another PR (a CI run a base branch put
 # on this release head, issue #117). The line carries a base ref a fork controls, so % is escaped.
@@ -196,6 +210,10 @@ release_merge_sweep() (
         local lookup_failed=0
         while read -r number sha ref; do
           release_merge_ci_outcome "$1" "$sha" "$ref" "$number" "$2" && ci_status=0 || ci_status=$?
+          release_merge_clear_plugin_label
+          if [[ -n "$release_merge_ci_decoy_runs" || "$ci_status" == [24-9] ]]; then
+            release_merge_sweep_label_pr "$1" "$number"
+          fi
           release_merge_sweep_warn_decoys "$number"
           case "$ci_status" in
             0) echo "$number $sha $release_merge_ci_run_id" ;;
