@@ -16,12 +16,12 @@ if (/unknown reading leaves|floors? (an )?unknown|unknown[^.|]*\b(floor|at least
   failures.push(`README \`min\` row says an unknown reading is floored at min, but unknown answers min(current, max): ${minRow}`)
 }
 
-const adviseHeading = readme.indexOf('#### Advise records')
+const adviseHeading = readme.indexOf('### Advise records')
 const helpedNote = readme.indexOf('To see whether it helped, compare `cache_read_tokens`')
-if (adviseHeading === -1) failures.push('README: no "#### Advise records" heading')
+if (adviseHeading === -1) failures.push('README: no "### Advise records" heading')
 if (helpedNote === -1) failures.push('README: no "To see whether it helped, compare `cache_read_tokens`" note')
 if (adviseHeading !== -1 && helpedNote > adviseHeading) {
-  failures.push('README: the handoff "To see whether it helped" note sits under "#### Advise records"; it belongs with the handoff log table')
+  failures.push('README: the handoff "To see whether it helped" note sits under "### Advise records"; it belongs with the handoff log table')
 }
 
 for (const failure of failures) console.error(failure)

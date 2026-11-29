@@ -48,7 +48,7 @@ export type SessionState = Settings & {
   engineVersion: string
   contextTokens: number
   // The clock time of the last session.measure push. resetForNewSession leaves it alone: a /clear does not make the reading older or newer.
-  lastMeasureAt: number | undefined
+  lastMeasuredAt: number | undefined
   cacheReadTokens: number
   seenRefs: Set<string>
   urlPrefixes: Set<string>
@@ -103,7 +103,7 @@ export const createState = (settings: Settings): SessionState => ({
   mode: 'off',
   engineVersion: 'unknown',
   contextTokens: 0,
-  lastMeasureAt: undefined,
+  lastMeasuredAt: undefined,
   cacheReadTokens: 0,
   seenRefs: new Set(),
   urlPrefixes: new Set(),

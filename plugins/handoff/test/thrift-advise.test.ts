@@ -1,58 +1,15 @@
 import { describe, expect, test } from 'claude-code/testing'
-import type { Plugin } from 'claude-code/testing'
 
 import { adviseRecord, adviseTriggerValues } from '../hooks/decision-record'
-import type { ThriftAdvice, ThriftAdviseArgs } from '../types'
 import { ACT } from './handoff-flow-fixtures'
+import type { ThriftAdvice } from '../types'
+import { CONSUMER, DENIED_CLOCK, advise } from './thrift-advise-fixtures'
 import { agentIn, completeTurn, growTo200k, install, lastRecord, startSession, type World } from './helpers'
 
 const MINUTE = 60 * 1000
 const HOUR = 60 * MINUTE
 
-// The kit refuses a call on `$.thrift` from a test file, since a test file is no hooks module that calls it. So a consumer
-// plugin makes the call, as autopilot does: a task-notification prompt carries the arguments as JSON, and the answer goes to
-// the debug log, where the world records it. A task-notification passes through handoff's prompt hook untouched.
-const CONSUMER: Plugin = {
-  name: 'consumer',
-  register(on) {
-    on('prompt.submit', async ($, e, next) => {
-      const advice = await $.thrift.advise(JSON.parse(e.text))
-      $.ui.log(`ADVISE ${JSON.stringify(advice)}`, { to: 'debug' })
-      return next(e)
-    })
-  },
-}
-
-// A step beneath handoff that makes the clock fail, so handoff's thrift.advise hook throws and the engine.create default answers.
-const BROKEN_CLOCK: Plugin = {
-  name: 'broken-clock',
-  tier: 'append',
-  register(on) {
-    on('clock.now', () => {
-      throw new Error('clock failed')
-    })
-  },
-}
-
-// A step beneath handoff that refuses the clock. The kit skips a step that throws and its mock clock answers instead, so
-// BROKEN_CLOCK never reaches handoff; a refusal does, and makes $.clock.now() reject.
-const DENIED_CLOCK: Plugin = {
-  name: 'denied-clock',
-  tier: 'append',
-  register(on) {
-    on('clock.now', () => ({ deny: 'clock denied' }))
-  },
-}
-
 const WITH_CONSUMER = { plugins: [CONSUMER] } as const
-
-const advise = async ($: Parameters<typeof startSession>[0], world: World, args: ThriftAdviseArgs): Promise<ThriftAdvice> => {
-  const before = world.debugLines.length
-  await $.prompt.submit({ text: JSON.stringify(args), wait: false, origin: { kind: 'task-notification' } })
-  const line = world.debugLines.slice(before).find(text => text.startsWith('ADVISE '))
-  if (line === undefined) throw new Error('the consumer logged no advice')
-  return JSON.parse(line.slice('ADVISE '.length))
-}
 
 const fiveHour = (world: World, percentUsed: number, elapsedPercent: number) => ({
   kind: 'five_hour',
@@ -95,11 +52,11 @@ describe('the session.measure hook', () => {
 })
 
 describe('the thrift.advise hook', () => {
-  test('It answers ramp_up from a reading under pace', WITH_CONSUMER, async ($, on) => {
+  test('It answers step_up from a reading under pace', WITH_CONSUMER, async ($, on) => {
     const world = install($, on)
     world.rateLimits = [fiveHour(world, 20, 50)]
     await startSession($)
-    expect(await advise($, world, { current: 2 })).toMatchObject({ workers: 3, reason: 'ramp_up', governing: { kind: 'five_hour', pace: -30 } })
+    expect(await advise($, world, { current: 2 })).toMatchObject({ workers: 3, reason: 'step_up', governing: { kind: 'five_hour', pace: -30 } })
   })
 
   test('It answers step_down from a reading over pace', WITH_CONSUMER, async ($, on) => {
@@ -144,17 +101,17 @@ describe('the thrift.advise hook', () => {
     await measured($)
     await world.clock.advance(MINUTE)
     world.rateLimits = [fiveHour(world, 20, 50)]
-    expect(await advise($, world, { current: 2 })).toMatchObject({ reason: 'ramp_up' })
+    expect(await advise($, world, { current: 2 })).toMatchObject({ reason: 'step_up' })
   })
 
-  test('It reports sampledAt as the time of the last push', WITH_CONSUMER, async ($, on) => {
+  test('It reports measuredAt as the time of the last push', WITH_CONSUMER, async ($, on) => {
     const world = install($, on)
     await startSession($)
     await measured($)
     const pushedAt = new Date(world.clock.now()).toISOString()
     await world.clock.advance(MINUTE)
     world.rateLimits = [fiveHour(world, 20, 50)]
-    expect((await advise($, world, { current: 2 })).sampledAt).toBe(pushedAt)
+    expect((await advise($, world, { current: 2 })).measuredAt).toBe(pushedAt)
   })
 
   test('It keeps the push time across a /clear', WITH_CONSUMER, async ($, on) => {
@@ -173,24 +130,24 @@ describe('the thrift.advise hook', () => {
     await startSession($)
     expect(await advise($, world, { current: 2 })).toEqual({ workers: 2, reason: 'unknown' })
     expect(world.debugLines).toContain('could not read rate limits for thrift.advise, so it answers as for an empty reading: HooksError: handoff: $.session.usage: no usage')
-    expect(lastRecord(world)).toMatchObject({ action: 'advise', trigger_values: { current: 2, workers: 2, reason: 'unknown' } })
+    expect(lastRecord(world)).toMatchObject({ action: 'concurrency_advice', trigger_values: { current: 2, workers: 2, reason: 'unknown' } })
   })
 
   test('It answers whatever handoffMode is set to', { ...WITH_CONSUMER, options: { handoffMode: 'off' } }, async ($, on) => {
     const world = install($, on)
     world.rateLimits = [fiveHour(world, 20, 50)]
     await startSession($)
-    expect(await advise($, world, { current: 2 })).toMatchObject({ reason: 'ramp_up' })
+    expect(await advise($, world, { current: 2 })).toMatchObject({ reason: 'step_up' })
   })
 })
 
 describe('the first reading with no push', () => {
-  test('It sets sampledAt to now on the first call with a non-empty reading and no push', WITH_CONSUMER, async ($, on) => {
+  test('It sets measuredAt to now on the first call with a non-empty reading and no push', WITH_CONSUMER, async ($, on) => {
     const world = install($, on)
     world.rateLimits = [fiveHour(world, 20, 50)]
     await startSession($)
     const calledAt = new Date(world.clock.now()).toISOString()
-    expect((await advise($, world, { current: 2 })).sampledAt).toBe(calledAt)
+    expect((await advise($, world, { current: 2 })).measuredAt).toBe(calledAt)
   })
 
   test('It answers reason unknown a call more than 5 minutes later with no push in between', WITH_CONSUMER, async ($, on) => {
@@ -203,20 +160,20 @@ describe('the first reading with no push', () => {
     expect(await advise($, world, { current: 2 })).toMatchObject({ workers: 2, reason: 'unknown' })
   })
 
-  test('It does not advance sampledAt on a later call', WITH_CONSUMER, async ($, on) => {
+  test('It does not advance measuredAt on a later call', WITH_CONSUMER, async ($, on) => {
     const world = install($, on)
     world.rateLimits = [fiveHour(world, 20, 50)]
     await startSession($)
     const first = await advise($, world, { current: 2 })
     await world.clock.advance(MINUTE)
     world.rateLimits = [fiveHour(world, 20, 50)]
-    expect((await advise($, world, { current: 2 })).sampledAt).toBe(first.sampledAt)
+    expect((await advise($, world, { current: 2 })).measuredAt).toBe(first.measuredAt)
   })
 
-  test('It leaves sampledAt unset after a call with an empty reading', WITH_CONSUMER, async ($, on) => {
+  test('It leaves measuredAt unset after a call with an empty reading', WITH_CONSUMER, async ($, on) => {
     const world = install($, on)
     await startSession($)
-    expect((await advise($, world, { current: 2 })).sampledAt).toBeUndefined()
+    expect((await advise($, world, { current: 2 })).measuredAt).toBeUndefined()
   })
 
   test('It starts the clock on the first non-empty reading after an empty one', WITH_CONSUMER, async ($, on) => {
@@ -226,19 +183,19 @@ describe('the first reading with no push', () => {
     await world.clock.advance(10 * MINUTE)
     world.rateLimits = [fiveHour(world, 20, 50)]
     const calledAt = new Date(world.clock.now()).toISOString()
-    expect(await advise($, world, { current: 2 })).toMatchObject({ reason: 'ramp_up', sampledAt: calledAt })
+    expect(await advise($, world, { current: 2 })).toMatchObject({ reason: 'step_up', measuredAt: calledAt })
   })
 })
 
 describe('the advise decision record', () => {
-  test('It writes one record with component handoff, mode active and action advise', WITH_CONSUMER, async ($, on) => {
+  test('It writes one record with component handoff, mode active and action concurrency_advice', WITH_CONSUMER, async ($, on) => {
     const world = install($, on)
     world.rateLimits = [fiveHour(world, 20, 50)]
     await startSession($)
     const before = world.records.length
     await advise($, world, { current: 2 })
     expect(world.records.length).toBe(before + 1)
-    expect(lastRecord(world)).toMatchObject({ component: 'handoff', mode: 'active', action: 'advise' })
+    expect(lastRecord(world)).toMatchObject({ component: 'handoff', mode: 'active', action: 'concurrency_advice' })
   })
 
   test('It records current, workers, reason and the governing window', WITH_CONSUMER, async ($, on) => {
@@ -249,7 +206,7 @@ describe('the advise decision record', () => {
     expect(lastRecord(world).trigger_values).toEqual({
       current: 2,
       workers: 3,
-      reason: 'ramp_up',
+      reason: 'step_up',
       governing_kind: 'five_hour',
       governing_pace: -30,
     })
@@ -311,8 +268,8 @@ describe('the fan-out contract', () => {
 
 describe('adviseTriggerValues', () => {
   test('It returns current, workers, reason and the governing kind and pace when a window governs', () => {
-    const advice: ThriftAdvice = { workers: 3, reason: 'ramp_up', governing: { kind: 'five_hour', percentUsed: 20, pace: -30 } }
-    expect(adviseTriggerValues(2, advice)).toEqual({ current: 2, workers: 3, reason: 'ramp_up', governing_kind: 'five_hour', governing_pace: -30 })
+    const advice: ThriftAdvice = { workers: 3, reason: 'step_up', governing: { kind: 'five_hour', percentUsed: 20, pace: -30 } }
+    expect(adviseTriggerValues(2, advice)).toEqual({ current: 2, workers: 3, reason: 'step_up', governing_kind: 'five_hour', governing_pace: -30 })
   })
 
   test('It returns only current, workers and reason when no window governs', () => {
@@ -328,7 +285,7 @@ describe('adviseRecord', () => {
       session_id: 'session-1',
       component: 'handoff',
       mode: 'active',
-      action: 'advise',
+      action: 'concurrency_advice',
       engine_version: '2.1.295',
       trigger_values: triggerValues,
     })
@@ -342,7 +299,7 @@ describe('registerThriftNoun', () => {
     expect(await measured($)).toEqual({ changed: ['rateLimits'] })
   })
 
-  test('It returns the result of the session.measure step beneath it when the clock cannot be read', { plugins: [CONSUMER, BROKEN_CLOCK] }, async ($, on) => {
+  test('It returns the result of the session.measure step beneath it when the clock cannot be read', { plugins: [CONSUMER, DENIED_CLOCK] }, async ($, on) => {
     install($, on)
     await startSession($)
     expect(await measured($)).toEqual({ changed: ['rateLimits'] })

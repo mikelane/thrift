@@ -1,23 +1,17 @@
 import type { SessionRateLimit } from 'claude-code'
 
-import type { ThriftAdvice, ThriftAdviseArgs, ThriftGoverning } from '../types'
+import type { ThriftAdvice, ThriftAdviseArgs, ThriftGoverningWindow } from '../types'
 
 // The engine's declaration is the only source for this shape; the advisor reads just these fields of it.
 export type RateLimit = Pick<SessionRateLimit, 'kind' | 'percentUsed' | 'resetsAt'>
 
-export type AdviceArgs = ThriftAdviseArgs
+type Settled = { current: number; ceilingPercent: number; min: number; max: number; step: number }
 
-type Governing = ThriftGoverning
-
-type Advice = ThriftAdvice
-
-type Settled = { current: number; ceiling: number; min: number; max: number; step: number }
-
-const DEFAULT_CEILING = 80
+const DEFAULT_CEILING_PERCENT = 80
 const DEFAULT_MIN = 1
 const DEFAULT_MAX = 4
 const DEFAULT_STEP = 1
-const MAX_CEILING = 100
+const MAX_CEILING_PERCENT = 100
 const STALE_AFTER_MS = 5 * 60 * 1000
 
 const FIVE_HOURS_MS = 5 * 60 * 60 * 1000
@@ -36,9 +30,10 @@ const parseResetsAt = (resetsAt: string | undefined): number | undefined => {
   return Number.isNaN(time) ? undefined : time
 }
 
-const elapsedShare = (resetsAt: number, now: number, windowMs: number): number => {
+// Only windows that have not reset reach this (resetsAt is after now), so the elapsed time never passes the window.
+const elapsedFraction = (resetsAt: number, now: number, windowMs: number): number => {
   const elapsed = windowMs - (resetsAt - now)
-  return Math.min(1, Math.max(0, elapsed / windowMs))
+  return Math.max(0, elapsed / windowMs)
 }
 
 const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 0
@@ -54,7 +49,7 @@ export const normalizeAdviceArgs = (args: unknown): Settled => {
   return {
     current: countOr(given.current, 0),
     // An exceeded spend_limit can read past 100, so a ceiling above 100 would never stop on it.
-    ceiling: Math.min(countOr(given.ceiling, DEFAULT_CEILING), MAX_CEILING),
+    ceilingPercent: Math.min(countOr(given.ceilingPercent, DEFAULT_CEILING_PERCENT), MAX_CEILING_PERCENT),
     min: Math.min(countOr(given.min, DEFAULT_MIN), max),
     max,
     step: countOr(given.step, DEFAULT_STEP),
@@ -62,58 +57,64 @@ export const normalizeAdviceArgs = (args: unknown): Settled => {
 }
 
 // Unknown never raises the count: a count below min stays where it is, and only max lowers it.
-export const keepWorkers = (current: number, max: number): number => Math.min(current, max)
+export const capWorkersAtMax = (current: number, max: number): number => Math.min(current, max)
+
+// What the engine.create default answers, with no `$` to read the session: the advisor's answer for an empty reading.
+export const unknownAdvice = (args: unknown): ThriftAdvice => {
+  const { current, max } = normalizeAdviceArgs(args)
+  return { workers: capWorkersAtMax(current, max), reason: 'unknown' }
+}
 
 export const clampWorkers = (count: number, min: number, max: number): number => Math.max(min, Math.min(max, count))
 
 type Reading = { limit: RateLimit; resetsAt: number | undefined }
 
-const unresetReadings = (rateLimits: readonly RateLimit[], now: number): Reading[] =>
+const liveReadings = (rateLimits: readonly RateLimit[], now: number): Reading[] =>
   rateLimits
     .map(limit => ({ limit, resetsAt: parseResetsAt(limit.resetsAt) }))
     .filter(({ resetsAt }) => resetsAt === undefined || resetsAt > now)
 
-const paceOf = ({ limit, resetsAt }: Reading, now: number): Governing | undefined => {
+const paceOf = ({ limit, resetsAt }: Reading, now: number): ThriftGoverningWindow | undefined => {
   const windowMs = windowLengthMs(limit.kind)
   if (windowMs === undefined || resetsAt === undefined) return undefined
-  const elapsedPercent = elapsedShare(resetsAt, now, windowMs) * 100
+  const elapsedPercent = elapsedFraction(resetsAt, now, windowMs) * 100
   return { kind: limit.kind, percentUsed: limit.percentUsed, pace: limit.percentUsed - elapsedPercent }
 }
 
-const governingOf = (readings: readonly Reading[], now: number): Governing | undefined =>
-  readings.reduce<Governing | undefined>((governing, reading) => {
+const governingOf = (readings: readonly Reading[], now: number): ThriftGoverningWindow | undefined =>
+  readings.reduce<ThriftGoverningWindow | undefined>((governing, reading) => {
     const pace = paceOf(reading, now)
     return pace !== undefined && (governing === undefined || pace.pace > governing.pace) ? pace : governing
   }, undefined)
 
 type Input = {
-  args: Partial<AdviceArgs> | undefined
+  args: Partial<ThriftAdviseArgs> | undefined
   rateLimits: readonly RateLimit[]
   now: number
   // The time of the last session.measure push, in the clock's milliseconds; undefined when none has been seen.
-  sampledAt?: number
+  measuredAt?: number
 }
 
-const rampFrom = (settled: Settled, governing: Governing | undefined): Pick<Advice, 'workers' | 'reason'> => {
+const rampFrom = (settled: Settled, governing: ThriftGoverningWindow | undefined): Pick<ThriftAdvice, 'workers' | 'reason'> => {
   const { current, min, max, step } = settled
   if (governing === undefined || Math.abs(governing.pace) < PACE_TOLERANCE) return { workers: clampWorkers(current, min, max), reason: 'hold' }
-  if (governing.pace < 0) return { workers: clampWorkers(current + step, min, max), reason: 'ramp_up' }
+  if (governing.pace < 0) return { workers: clampWorkers(current + step, min, max), reason: 'step_up' }
   return { workers: clampWorkers(current - step, min, max), reason: 'step_down' }
 }
 
-export const adviseConcurrency = ({ args, rateLimits, now, sampledAt }: Input): Advice => {
+export const adviseConcurrency = ({ args, rateLimits, now, measuredAt }: Input): ThriftAdvice => {
   const settled = normalizeAdviceArgs(args)
-  const sampled = sampledAt === undefined ? {} : { sampledAt: new Date(sampledAt).toISOString() }
-  const live = unresetReadings(rateLimits, now)
-  const overCeiling = live.filter(({ limit }) => limit.percentUsed >= settled.ceiling)
+  const sampled = measuredAt === undefined ? {} : { measuredAt: new Date(measuredAt).toISOString() }
+  const openWindows = liveReadings(rateLimits, now)
+  const overCeiling = openWindows.filter(({ limit }) => limit.percentUsed >= settled.ceilingPercent)
   if (overCeiling.length > 0) {
     const hasUnknownReset = overCeiling.some(({ resetsAt }) => resetsAt === undefined)
-    return { workers: 0, reason: hasUnknownReset ? 'ceiling_no_reset' : 'ceiling', ...sampled }
+    return { workers: 0, reason: hasUnknownReset ? 'ceiling_reset_unknown' : 'ceiling', ...sampled }
   }
-  const isStale = sampledAt !== undefined && now - sampledAt > STALE_AFTER_MS
+  const isStale = measuredAt !== undefined && now - measuredAt > STALE_AFTER_MS
   if (rateLimits.length === 0 || isStale) {
-    return { workers: keepWorkers(settled.current, settled.max), reason: 'unknown', ...sampled }
+    return { workers: capWorkersAtMax(settled.current, settled.max), reason: 'unknown', ...sampled }
   }
-  const governing = governingOf(live, now)
+  const governing = governingOf(openWindows, now)
   return { ...rampFrom(settled, governing), ...(governing === undefined ? {} : { governing }), ...sampled }
 }

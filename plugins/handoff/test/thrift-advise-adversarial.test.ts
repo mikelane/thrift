@@ -1,41 +1,9 @@
 import { describe, expect, test } from 'claude-code/testing'
-import type { Plugin } from 'claude-code/testing'
 
-import type { ThriftAdvice, ThriftAdviseArgs } from '../types'
-import { install, lastRecord, startSession, type World } from './helpers'
+import { install, lastRecord, startSession } from './helpers'
+import { CONSUMER, DENIED_CLOCK, advise } from './thrift-advise-fixtures'
 
 // Cases where $.thrift.advise disagrees with its README or with the decision-log contract. Each test fails on db7ecd8.
-
-// The same consumer as thrift-advise.test.ts: a task-notification prompt carries the arguments, the answer goes to the debug log.
-const CONSUMER: Plugin = {
-  name: 'consumer',
-  register(on) {
-    on('prompt.submit', async ($, e, next) => {
-      const advice = await $.thrift.advise(JSON.parse(e.text))
-      $.ui.log(`ADVISE ${JSON.stringify(advice)}`, { to: 'debug' })
-      return next(e)
-    })
-  },
-}
-
-// A step beneath handoff that makes the clock fail, so handoff's thrift.advise hook throws and the engine.create default answers.
-const BROKEN_CLOCK: Plugin = {
-  name: 'broken-clock',
-  tier: 'append',
-  register(on) {
-    on('clock.now', () => {
-      throw new Error('clock failed')
-    })
-  },
-}
-
-const advise = async ($: Parameters<typeof startSession>[0], world: World, args: ThriftAdviseArgs): Promise<ThriftAdvice> => {
-  const before = world.debugLines.length
-  await $.prompt.submit({ text: JSON.stringify(args), wait: false, origin: { kind: 'task-notification' } })
-  const line = world.debugLines.slice(before).find(text => text.startsWith('ADVISE '))
-  if (line === undefined) throw new Error('the consumer logged no advice')
-  return JSON.parse(line.slice('ADVISE '.length))
-}
 
 describe('an unknown reading never raises the count (README, API for other plugins)', () => {
   // A coordinator's first call is current 0. Unknown never raises the count, so 0 stays 0 (it is not clamped up to min).
@@ -46,7 +14,7 @@ describe('an unknown reading never raises the count (README, API for other plugi
   })
 
   // The README says of the default: "so a failure never raises the count".
-  test('It answers workers 0 for current 0 from the engine.create default', { plugins: [CONSUMER, BROKEN_CLOCK] }, async ($, on) => {
+  test('It answers workers 0 for current 0 from the engine.create default', { plugins: [CONSUMER, DENIED_CLOCK] }, async ($, on) => {
     const world = install($, on)
     await startSession($)
     expect(await advise($, world, { current: 0 })).toEqual({ workers: 0, reason: 'unknown' })

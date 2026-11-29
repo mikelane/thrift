@@ -163,7 +163,7 @@ export const adviseRecord = ({ now, sessionId, engineVersion, triggerValues }: A
   session_id: sessionId,
   component: 'handoff',
   mode: 'active' as const,
-  action: 'advise' as const,
+  action: 'concurrency_advice' as const,
   engine_version: engineVersion,
   trigger_values: triggerValues,
 })

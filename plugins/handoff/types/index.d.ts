@@ -11,21 +11,21 @@ export type BandState = Offer | Writing
 
 export type ThriftAdviseArgs = {
   current: number
-  ceiling?: number
+  ceilingPercent?: number
   min?: number
   max?: number
   step?: number
 }
 
-export type ThriftAdviceReason = 'ramp_up' | 'step_down' | 'hold' | 'ceiling' | 'ceiling_no_reset' | 'unknown'
+export type ThriftAdviceReason = 'step_up' | 'step_down' | 'hold' | 'ceiling' | 'ceiling_reset_unknown' | 'unknown'
 
-export type ThriftGoverning = { kind: string; percentUsed: number; pace: number }
+export type ThriftGoverningWindow = { kind: string; percentUsed: number; pace: number }
 
 export type ThriftAdvice = {
   workers: number
   reason: ThriftAdviceReason
-  governing?: ThriftGoverning
-  sampledAt?: string
+  governing?: ThriftGoverningWindow
+  measuredAt?: string
 }
 
 export type Thrift = {

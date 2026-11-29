@@ -542,9 +542,9 @@ to run. It answers in every `handoffMode`, `off` included: the advisor is a quer
 ### `$.thrift.advise`
 
 ```ts
-$.thrift.advise({ current: number, ceiling?: number, min?: number, max?: number, step?: number })
-  // -> Promise<{ workers: number, reason: 'ramp_up' | 'step_down' | 'hold' | 'ceiling' | 'ceiling_no_reset' | 'unknown',
-  //              governing?: { kind: string, percentUsed: number, pace: number }, sampledAt?: string }>
+$.thrift.advise({ current: number, ceilingPercent?: number, min?: number, max?: number, step?: number })
+  // -> Promise<{ workers: number, reason: 'step_up' | 'step_down' | 'hold' | 'ceiling' | 'ceiling_reset_unknown' | 'unknown',
+  //              governing?: { kind: string, percentUsed: number, pace: number }, measuredAt?: string }>
 ```
 
 | Argument | Default | Meaning |
@@ -566,7 +566,7 @@ The advisor reads `$.session.usage().rateLimits` at the moment of the call and a
 - **Ceiling.** Any window at or past `ceiling` answers `workers: 0` with reason `ceiling`. A kind
   the advisor does not recognize, and `spend_limit`, count toward the ceiling but have no pace. A
   window whose `resetsAt` is at or before now has reset, so it is not over the ceiling. A window
-  over the ceiling with no usable `resetsAt` answers `ceiling_no_reset`: nothing says when it will
+  over the ceiling with no usable `resetsAt` answers `ceiling_reset_unknown`: nothing says when it will
   clear.
 - **Unknown.** An empty `rateLimits` (headless sessions, and accounts that report none), or a
   reading whose last `session.measure` push is more than 5 minutes old, answers
@@ -576,17 +576,18 @@ The advisor reads `$.session.usage().rateLimits` at the moment of the call and a
   stale 5 minutes later unless a push arrives. Later calls do not move that time, and an empty
   reading does not set it. The ceiling is checked first, so a stale reading over the ceiling still
   stops new starts.
-- **Ramp.** Pace below zero answers `current + step` (`ramp_up`). Pace above zero answers
+- **Ramp.** Pace below zero answers `current + step` (`step_up`). Pace above zero answers
   `current - step` (`step_down`). Pace of zero, or no window with a pace, holds `current` (`hold`).
   Every ramp or hold answer is clamped to `[min, max]`, so a `current` outside the range comes back
   inside it.
 
-`sampledAt` is the time of the last `session.measure` push, as an ISO 8601 string, when one has been
+`measuredAt` is the time of the last `session.measure` push, as an ISO 8601 string, when one has been
 seen. A `/clear` does not reset it.
 
-Every call writes one decision record with `component: "handoff"`, `mode: "active"` and
-`action: "advise"`. Its `trigger_values` hold `current` (the argument as read), `workers`, `reason`,
-and, when a window governed, `governing_kind` and `governing_pace`. Scalars only.
+Every call that `handoff` answers writes one decision record with `component: "handoff"`, `mode: "active"` and
+`action: "concurrency_advice"`. Its `trigger_values` hold `current` (the argument as read), `workers`, `reason`,
+and, when a window governed, `governing_kind` and `governing_pace`. Scalars only. When the hook itself
+fails, the engine.create default answers and no record is written; a debug line says why.
 
 A worked example, from a coordinator that decides how many workers to start after each one finishes:
 
@@ -639,7 +640,7 @@ A check rebuilds this line through the code that writes the log and fails if the
 | `session_id` | The session the decision is about. A `cleared` record, and any record a handoff writes after the wait (an abandon, a failed or vetoed compaction), carries the id of the session the handoff started in, even if the session changed meanwhile. |
 | `component` | Always `handoff` |
 | `mode` | `shadow` only when `action` is `none` and the plugin ran in `off` when the decision was made, otherwise `active`. The plugin runs in `off` when the setting is `off` and also when a fallback holds it there: a development or unrecognized Claude Code build, a non-interactive session, or the start of a session before Claude Code reports it started, including right after a `/config` change. `trigger_values.setting` still shows what you configured, and `trigger_values.effective_mode` shows the mode the plugin ran in when the decision was made. A record for `/handoff` or for a band button press is always `active`, because you asked for it. A press on a band shown before a `/config` change can arrive while the plugin runs in `off`, before the `session.start` that follows: the record still says `active`, and `trigger_values.effective_mode` says `off`. A press right after `/reload-plugins` logged `active` with `effective_mode` `ask` on 2.1.299, because the plugin kept its mode. |
-| `action` | `none`, `advised` (a band was shown), `cleared`, `compacted`, `untested_engine`, or `advise` (a call to `$.thrift.advise`; see [API for other plugins](#api-for-other-plugins)) |
+| `action` | `none`, `advised` (a band was shown), `cleared`, `compacted`, `untested_engine`, or `concurrency_advice` (a call to `$.thrift.advise`; see [API for other plugins](#api-for-other-plugins)) |
 | `engine_version` | The Claude Code release (`base`), or the full version when there is no `base`. A change in behavior shows up as a split between versions. |
 | `trigger_values.point` | `turn-end`, `prompt`, `command`, `button`, or `session-start` |
 | `trigger_values.signal` | `none`, `weak`, or `strong` |
@@ -673,9 +674,9 @@ A prompt is evaluated, and so logged, only when it names new work.
 To see whether it helped, compare `cache_read_tokens` per turn in `off` shadow records against the
 turns after a `cleared` record.
 
-#### Advise records
+### Advise records
 
-A call to `$.thrift.advise` writes a record of its own, with `action: "advise"`. It shares `ts`,
+A call to `$.thrift.advise` writes a record of its own, with `action: "concurrency_advice"`. It shares `ts`,
 `session_id`, `component`, `mode` (always `active`) and `engine_version` with the table above, but
 its `trigger_values` hold only the fields below (named here without the `trigger_values.` prefix).
 The rows above that say "present on every record" (`effective_mode`, `setting`, and the rest) are
@@ -689,7 +690,7 @@ field stays `unknown` and the debug log says why.
 |---|---|
 | `current` | The `current` argument as read: a value that was not a finite non-negative integer shows as `0` |
 | `workers` | The count the call answered |
-| `reason` | `ramp_up`, `step_down`, `hold`, `ceiling`, `ceiling_no_reset`, or `unknown` |
+| `reason` | `step_up`, `step_down`, `hold`, `ceiling`, `ceiling_reset_unknown`, or `unknown` |
 | `governing_kind` | Present only when a window governed: its kind |
 | `governing_pace` | Present only when a window governed: its pace, in percentage points |
 
