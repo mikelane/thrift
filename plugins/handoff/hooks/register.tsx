@@ -34,6 +34,7 @@ import { createState, noteCacheReads, settlePostCompactionContext, type SessionS
 import { endMainTurn, releaseTurnEndWaiter, startMainTurn, startSubagentTurn, endSubagentTurn } from './turn-state'
 import { asMode, asThreshold, contextFromStep } from './signals'
 import { notifiedTaskId } from './tasks'
+import { registerThriftNoun } from './thrift-noun'
 import { noteToolCall } from './tool-call-tracking'
 import { planTurnEnd } from './turn-end-plan'
 
@@ -247,4 +248,5 @@ export const register: Register = (on, options) => {
   registerLifecycleHooks(on, state, setting)
   registerTurnHooks(on, state)
   registerPromptHooks(on, state)
+  registerThriftNoun(on, state)
 }

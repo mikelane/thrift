@@ -13,7 +13,7 @@ import { releaseTurnEndWaiter } from './turn-state'
 
 type VersionRead = { engineVersion: string; base: string | undefined }
 
-async function readVersion($: EngineInterface): Promise<VersionRead> {
+export async function readVersion($: EngineInterface): Promise<VersionRead> {
   try {
     const { version, base } = await $.session.version()
     return { engineVersion: base ?? version, base }

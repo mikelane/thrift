@@ -534,6 +534,90 @@ Otherwise it continues only when all of these hold. When one does not, it submit
 A refused submit (a hook beneath the plugin drops it, or the engine throws) is logged as
 `submit_failed`, goes to the debug log, and the handoff finishes as usual.
 
+## API for other plugins
+
+`handoff` adds a `thrift` noun to `$`, so a plugin that coordinates several workers can ask how many
+to run. It answers in every `handoffMode`, `off` included: the advisor is a query, not an action.
+
+### `$.thrift.advise`
+
+```ts
+$.thrift.advise({ current: number, ceilingPercent?: number, min?: number, max?: number, step?: number })
+  // -> Promise<{ workers: number, reason: 'step_up' | 'step_down' | 'hold' | 'ceiling' | 'ceiling_reset_unknown' | 'unknown',
+  //              governing?: { kind: string, percentUsed: number, pace: number }, measuredAt?: string }>
+```
+
+| Argument | Default | Meaning |
+|---|---|---|
+| `current` | none | How many workers the caller runs now. The advisor keeps no count: the caller's ramp state is its own, so nothing here has to survive a `/clear` or a restart. |
+| `ceilingPercent` | `80` | A window at or past this `percentUsed` stops new starts. Capped at `100`: an exceeded `spend_limit` can read past 100, and a higher ceiling would never stop on it. |
+| `min` | `1` | The fewest workers a ramp down or a hold leaves. An unknown answer keeps `current` (capped at `max`), so a `current` below `min` stays below it. |
+| `max` | `4` | The most workers a ramp up reaches. |
+| `step` | `1` | How far one answer moves the count. |
+
+An unrecognized key, such as `ceiling`, is ignored, so the default applies. An argument that is not a finite non-negative integer is replaced by its default, and `min` above
+`max` is read as `min = max`.
+
+The advisor reads `$.session.usage().rateLimits` at the moment of the call and answers by these rules:
+
+- **Pace** is `percentUsed` minus the percent of the window already elapsed, for windows with a
+  known length (`five_hour`, 5 hours; `seven_day`, 7 days), taken from `resetsAt`. The window with
+  the highest pace governs and is named in `governing`.
+- **Ceiling.** Any window at or past `ceilingPercent` answers `workers: 0` with reason `ceiling`. A kind
+  the advisor does not recognize, and `spend_limit`, count toward the ceiling but have no pace. A
+  window whose `resetsAt` is at or before now has reset, so it is not over the ceiling. A window
+  over the ceiling with no usable `resetsAt` answers `ceiling_reset_unknown`: nothing says when it will
+  clear.
+- **Unknown.** An empty `rateLimits` (headless sessions, and accounts that report none), or a
+  reading whose last `session.measure` push is more than 5 minutes old, answers
+  `min(current, max)` with reason `unknown`. Unknown never raises the count: a `current` below `min`
+  stays where it is, and only `max` lowers it. A non-empty reading with no push recorded yet (none
+  has come, or the plugin restarted) counts as received at the first call that sees it, so it goes
+  stale 5 minutes later unless a push arrives. Later calls do not move that time, and an empty
+  reading does not set it. The ceiling is checked first, so a stale reading over the ceiling still
+  stops new starts.
+- **Ramp.** Pace below zero answers `current + step` (`step_up`). Pace above zero answers
+  `current - step` (`step_down`). Pace of zero, or no window with a pace, holds `current` (`hold`).
+  Every ramp or hold answer is clamped to `[min, max]`, so a `current` outside the range comes back
+  inside it.
+
+`measuredAt` is the time of the last `session.measure` push, as an ISO 8601 string, when one has been
+seen. A `/clear` does not reset it.
+
+Every call that `handoff` answers writes one decision record with `component: "handoff"`, `mode: "active"` and
+`action: "concurrency_advice"`. Its `trigger_values` hold `current` (the argument as read), `workers`, `reason`,
+and, when a window governed, `governing_kind` and `governing_pace`. Scalars only. When the hook itself
+fails, the engine.create default answers and no record is written; a debug line says why.
+
+A worked example, from a coordinator that decides how many workers to start after each one finishes:
+
+```ts
+async function workersToRun($, running: number): Promise<number> {
+  try {
+    const advice = await $.thrift.advise({ current: running, max: 6 })
+    return advice.workers
+  } catch {
+    return running // handoff is not loaded: keep what you have
+  }
+}
+```
+
+Spell the call as `$.thrift.advise(...)` where it is made. `claude plugin validate` refuses the noun
+passed or read as a value. With `handoff` not loaded, the call throws a `TypeError`, which the
+`catch` takes. The engine does not generate types for a dependency, so a consumer copies the
+`Thrift*` types from `types/index.d.ts` to see `$.thrift`.
+
+If `handoff`'s own hook for the call fails, the noun answers its default,
+`{ workers: min(current, max), reason: "unknown" }`, so a failure never raises the count.
+
+### Fan-out: subagents are background work
+
+A coordinator that fans out to subagents does not have to tell `handoff`. A subagent whose status is
+`pending`, `running` or `waiting` counts as background work (`hooks/background-busy.tsx`; see
+[Background work](#signals)). With background work running, a handoff compacts the session and never
+clears it, because the subagents' results would reach a session that holds only the note. The test
+file `test/thrift-advise.test.ts` holds the fan-out contract, one test per status.
+
 ## Decision log
 
 One JSON object per line, one per evaluation, in `$THRIFT_HOME/decisions.jsonl` (default
@@ -556,7 +640,7 @@ A check rebuilds this line through the code that writes the log and fails if the
 | `session_id` | The session the decision is about. A `cleared` record, and any record a handoff writes after the wait (an abandon, a failed or vetoed compaction), carries the id of the session the handoff started in, even if the session changed meanwhile. |
 | `component` | Always `handoff` |
 | `mode` | `shadow` only when `action` is `none` and the plugin ran in `off` when the decision was made, otherwise `active`. The plugin runs in `off` when the setting is `off` and also when a fallback holds it there: a development or unrecognized Claude Code build, a non-interactive session, or the start of a session before Claude Code reports it started, including right after a `/config` change. `trigger_values.setting` still shows what you configured, and `trigger_values.effective_mode` shows the mode the plugin ran in when the decision was made. A record for `/handoff` or for a band button press is always `active`, because you asked for it. A press on a band shown before a `/config` change can arrive while the plugin runs in `off`, before the `session.start` that follows: the record still says `active`, and `trigger_values.effective_mode` says `off`. A press right after `/reload-plugins` logged `active` with `effective_mode` `ask` on 2.1.299, because the plugin kept its mode. |
-| `action` | `none`, `advised` (a band was shown), `cleared`, `compacted`, or `untested_engine` |
+| `action` | `none`, `advised` (a band was shown), `cleared`, `compacted`, `untested_engine`, or `concurrency_advice` (a call to `$.thrift.advise`; see [API for other plugins](#api-for-other-plugins)) |
 | `engine_version` | The Claude Code release (`base`), or the full version when there is no `base`. A change in behavior shows up as a split between versions. |
 | `trigger_values.point` | `turn-end`, `prompt`, `command`, `button`, or `session-start` |
 | `trigger_values.signal` | `none`, `weak`, or `strong` |
@@ -589,6 +673,26 @@ A prompt is evaluated, and so logged, only when it names new work.
 
 To see whether it helped, compare `cache_read_tokens` per turn in `off` shadow records against the
 turns after a `cleared` record.
+
+### Advise records
+
+A call to `$.thrift.advise` writes a record of its own, with `action: "concurrency_advice"`. It shares `ts`,
+`session_id`, `component`, `mode` (always `active`) and `engine_version` with the table above, but
+its `trigger_values` hold only the fields below (named here without the `trigger_values.` prefix).
+The rows above that say "present on every record" (`effective_mode`, `setting`, and the rest) are
+for handoff evaluations, not advise records.
+
+If the session start did not set `engine_version`, the call reads it for this record only:
+handoff's own records keep `unknown` after a failed session-start read. If that read fails too, the
+field stays `unknown` and the debug log says why.
+
+| Field | Values |
+|---|---|
+| `current` | The `current` argument as read: a value that was not a finite non-negative integer shows as `0` |
+| `workers` | The count the call answered |
+| `reason` | `step_up`, `step_down`, `hold`, `ceiling`, `ceiling_reset_unknown`, or `unknown` |
+| `governing_kind` | Present only when a window governed: its kind |
+| `governing_pace` | Present only when a window governed: its pace, in percentage points |
 
 ## Compatibility
 
@@ -799,4 +903,7 @@ prompts are delivered, and it is not guarded. After one, run `/handoff` again.
 | `hooks/handoff-hold-state.ts` | The `HandoffHold` lifecycle: starting it (`beginHandoffHold`), holding a prompt that arrives (`addHeldPrompt`, `takeHeldPrompts`), sending (`beginSending`, `takeLateArrivalsOrEndSending`), releasing what the handoff carried (`releaseCarried`, `releaseCarriedGroup`), and ending it (`endHandoff`) |
 | `hooks/clear-stage.ts` | The stages around the clear: the outcome before it (`preClearOutcome`), the handoff's own clear (`beginOwnClear`, `markOwnClearReturned`), a clear someone else ran (`recordForeignClear`, `recordForeignClearDone`, `whenForeignClearsSettled`), who cleared (`clearedByFor`), and a `/resume` held while the handoff's clear is queued, then replayed once that clear returns (`shouldHoldResume`, `holdResume`, `takeHeldResumes`) |
 | `hooks/turn-state.ts` | The turns: main and subagent turns starting and ending (`startMainTurn`, `endMainTurn`, `startSubagentTurn`, `endSubagentTurn`), prompts resubmitted after one (`queueResubmittedPrompt`), the note window (`beginNoteWindow`), and waiting for a turn to end (`waitForTurnEnd`, `releaseTurnEndWaiter`) |
-| `types/index.d.ts` | The band's atom: an `Offer`, or a status line (writing the note, or waiting for a turn) |
+| `hooks/concurrency-advice.ts` | Pure rules of `$.thrift.advise`: argument defaults (`normalizeAdviceArgs`), `clampWorkers`, and the answer from a reading (`adviseConcurrency`) |
+| `hooks/thrift-noun.tsx` | `registerThriftNoun`: the `engine.create` step that adds `$.thrift` with a fail-safe default, handoff's `thrift.advise` hook, and the `session.measure` hook that records the time of the last push |
+| `hooks/record-writer.tsx` | `writeRecord` and `writeAdviseRecord`: appending a record to the decision log |
+| `types/index.d.ts` | The band's atom (an `Offer`, or a status line while writing the note or waiting for a turn), and the `Thrift*` types of `$.thrift` |

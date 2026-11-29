@@ -1,3 +1,4 @@
+import type { ThriftAdvice, ThriftAdviceReason } from '../types'
 import type { ContinueFields, ContinueSkip } from './continue-decision'
 import type { DecisionReason } from './decision-reasons'
 import type { ForkReason } from './fork-outcome'
@@ -144,6 +145,37 @@ export const decisionRecord = ({ now, sessionId, action, engineVersion, effectiv
 })
 
 export type DecisionRecord = ReturnType<typeof decisionRecord>
+
+// What a caller of $.thrift.advise asked and was told. Scalars only: the rate-limit readings themselves are never logged.
+export type AdviseTriggerValues = {
+  current: number
+  workers: number
+  reason: ThriftAdviceReason
+  governing_kind?: string
+  governing_pace?: number
+}
+
+type AdviseRecordInput = { now: number; sessionId: string; engineVersion: string; triggerValues: AdviseTriggerValues }
+
+// The advisor answers whatever handoffMode is set to, because it is a query: its record is always active.
+export const adviseRecord = ({ now, sessionId, engineVersion, triggerValues }: AdviseRecordInput) => ({
+  ts: new Date(now).toISOString(),
+  session_id: sessionId,
+  component: 'handoff',
+  mode: 'active' as const,
+  action: 'concurrency_advice' as const,
+  engine_version: engineVersion,
+  trigger_values: triggerValues,
+})
+
+export type AdviseRecord = ReturnType<typeof adviseRecord>
+
+export const adviseTriggerValues = (current: number, advice: ThriftAdvice): AdviseTriggerValues => ({
+  current,
+  workers: advice.workers,
+  reason: advice.reason,
+  ...(advice.governing ? { governing_kind: advice.governing.kind, governing_pace: advice.governing.pace } : {}),
+})
 
 export const recordFromEvaluation = (
   state: RecordStateFields,

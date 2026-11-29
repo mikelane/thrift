@@ -84,6 +84,7 @@ const defaultWorld = (clock: MockClock): World => ({
   onOfferWrite: undefined,
   onFill: undefined,
   usageDenied: false,
+  rateLimits: [],
   boxReadDenied: false,
   sessionIdDenials: 0,
   submitThrows: false,
