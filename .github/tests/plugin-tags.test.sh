@@ -6,8 +6,8 @@
 # Usage: plugin-tags.test.sh [name-fragment]   (runs the tests whose name contains it)
 # shellcheck source=canary-report-lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/canary-report-lib.sh"
-# shellcheck source=../scripts/plugin-tags.sh
-source "$REPO_ROOT/.github/scripts/plugin-tags.sh"
+# shellcheck source=../../scripts/plugin-tags.sh
+source "$REPO_ROOT/scripts/plugin-tags.sh"
 
 REPO=mikelane/thrift
 SHA_C=cccccccccccccccccccccccccccccccccccccccc
@@ -258,7 +258,7 @@ test_the_script_run_directly_backfills_from_the_command_line() {
   stub_gh
   have_tag handoff-v0.3.8 "$SHA_C"
   EXIT_CODE=0
-  GH_TOKEN=x "$BASH" "$REPO_ROOT/.github/scripts/plugin-tags.sh" backfill "$REPO" >"$OUTPUT" 2>&1 || EXIT_CODE=$?
+  GH_TOKEN=x "$BASH" "$REPO_ROOT/scripts/plugin-tags.sh" backfill "$REPO" >"$OUTPUT" 2>&1 || EXIT_CODE=$?
   assert_exit_code 0
   [[ "$(created)" == "handoff--v0.3.8 $SHA_C" ]] || fail "created [$(created)]"
 }
@@ -266,7 +266,7 @@ test_the_script_run_directly_backfills_from_the_command_line() {
 test_the_script_run_directly_with_an_unknown_command_fails_with_usage() {
   stub_gh
   EXIT_CODE=0
-  "$BASH" "$REPO_ROOT/.github/scripts/plugin-tags.sh" nonsense >"$OUTPUT" 2>&1 || EXIT_CODE=$?
+  "$BASH" "$REPO_ROOT/scripts/plugin-tags.sh" nonsense >"$OUTPUT" 2>&1 || EXIT_CODE=$?
   assert_exit_code_nonzero
   assert_out_has Usage
 }
