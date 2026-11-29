@@ -28,7 +28,16 @@ describe('adviseConcurrency', () => {
   test('It ignores an unrecognized ceiling key and keeps the default of 80', () => {
     const staleKey = { current: 2, ceiling: 50 }
     const advice = adviseConcurrency({ args: staleKey, rateLimits: [fiveHour(60, 40)], now: NOW })
-    expect(advice.reason).not.toBe('ceiling')
+    expect(advice).toMatchObject({ workers: 1, reason: 'step_down', governing: { kind: 'five_hour' } })
+    expect(Math.round(advice.governing?.pace ?? 0)).toBe(20)
+  })
+
+  test('It answers ceiling for a window at exactly 80 percent when no ceilingPercent is given', () => {
+    expect(advise({ current: 2 }, [fiveHour(80, 90)])).toMatchObject({ workers: 0, reason: 'ceiling' })
+  })
+
+  test('It does not answer ceiling for a window at 79 percent when no ceilingPercent is given', () => {
+    expect(advise({ current: 2 }, [fiveHour(79, 90)]).reason).not.toBe('ceiling')
   })
 
   test('It returns the count with reason unknown from an empty reading', () => {
