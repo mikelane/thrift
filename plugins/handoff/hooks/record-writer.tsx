@@ -41,6 +41,6 @@ export async function writeRecord($: EngineInterface, state: SessionState, evalu
   await appendRecord($, evaluation.sessionId, (now, id) => recordFromEvaluation(state, evaluation, now, id))
 }
 
-export async function writeAdviseRecord($: EngineInterface, state: SessionState, triggerValues: AdviseTriggerValues): Promise<void> {
-  await appendRecord($, undefined, (now, sessionId) => adviseRecord({ now, sessionId, engineVersion: state.engineVersion, triggerValues }))
+export async function writeAdviseRecord($: EngineInterface, engineVersion: string, triggerValues: AdviseTriggerValues): Promise<void> {
+  await appendRecord($, undefined, (now, sessionId) => adviseRecord({ now, sessionId, engineVersion, triggerValues }))
 }

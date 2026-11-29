@@ -551,7 +551,7 @@ $.thrift.advise({ current: number, ceiling?: number, min?: number, max?: number,
 |---|---|---|
 | `current` | none | How many workers the caller runs now. The advisor keeps no count: the caller's ramp state is its own, so nothing here has to survive a `/clear` or a restart. |
 | `ceiling` | `80` | A window at or past this `percentUsed` stops new starts. Capped at `100`: an exceeded `spend_limit` can read past 100, and a higher ceiling would never stop on it. |
-| `min` | `1` | The fewest workers a ramp down or an unknown reading leaves. |
+| `min` | `1` | The fewest workers a ramp down or a hold leaves. An unknown answer keeps `current` (capped at `max`), so a `current` below `min` stays below it. |
 | `max` | `4` | The most workers a ramp up reaches. |
 | `step` | `1` | How far one answer moves the count. |
 
@@ -670,14 +670,18 @@ A check rebuilds this line through the code that writes the log and fails if the
 
 A prompt is evaluated, and so logged, only when it names new work.
 
+To see whether it helped, compare `cache_read_tokens` per turn in `off` shadow records against the
+turns after a `cleared` record.
+
 #### Advise records
 
 A call to `$.thrift.advise` writes a record of its own, with `action: "advise"`. It shares `ts`,
 `session_id`, `component`, `mode` (always `active`) and `engine_version` with the table above, but
 its `trigger_values` hold only the fields below (named here without the `trigger_values.` prefix). The rows above that say "present on every record"
 (`effective_mode`, `setting`, and the rest) are for handoff evaluations, not advise records.
-`engine_version` is read when the call runs if the session start has not set it yet, and stays
-`unknown` when the read fails (the debug log says why).
+`engine_version` is read when the call runs if the session start has not set it, for this record
+only: handoff's own records keep `unknown` after a failed session-start read. It stays `unknown`
+when the read fails (the debug log says why).
 
 | Field | Values |
 |---|---|
@@ -686,10 +690,6 @@ its `trigger_values` hold only the fields below (named here without the `trigger
 | `reason` | `ramp_up`, `step_down`, `hold`, `ceiling`, `ceiling_no_reset`, or `unknown` |
 | `governing_kind` | Present only when a window governed: its kind |
 | `governing_pace` | Present only when a window governed: its pace, in percentage points |
-
-
-To see whether it helped, compare `cache_read_tokens` per turn in `off` shadow records against the
-turns after a `cleared` record.
 
 ## Compatibility
 

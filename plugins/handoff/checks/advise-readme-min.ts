@@ -8,7 +8,8 @@ const lines = readme.split('\n')
 const minRow = lines.find(line => line.startsWith('| `min` |')) ?? ''
 const failures: string[] = []
 
-if (/unknown/i.test(minRow)) {
+// The row may say an unknown answer keeps `current`; it may not say min is what an unknown reading leaves or floors it at.
+if (/unknown reading leaves|floors? (an )?unknown|unknown[^.|]*\b(floor|at least)\b/i.test(minRow)) {
   failures.push(`README \`min\` row says an unknown reading is floored at min, but unknown answers min(current, max): ${minRow}`)
 }
 

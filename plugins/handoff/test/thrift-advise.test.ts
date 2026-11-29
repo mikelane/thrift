@@ -249,6 +249,19 @@ describe('the advise decision record', () => {
   })
 })
 
+describe('the engine version of an advise record', () => {
+  test('It leaves a later handoff record at unknown after a failed session.start read and a successful advise read', WITH_CONSUMER, async ($, on) => {
+    const world = install($, on)
+    world.versionThrows = true
+    await startSession($)
+    world.versionThrows = false
+    await advise($, world, { current: 2 })
+    expect(lastRecord(world).engine_version).toBe('2.1.295')
+    await completeTurn($)
+    expect(lastRecord(world).engine_version).toBe('unknown')
+  })
+})
+
 describe('the fan-out contract', () => {
   const unfinishedSubagents = ['pending', 'running', 'waiting'] as const
 

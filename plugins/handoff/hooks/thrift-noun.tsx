@@ -37,9 +37,11 @@ export function registerThriftNoun(on: On, state: SessionState): void {
     // A reading with no push seen yet (the plugin restarted, or none has come) counts as received now, so it goes stale
     // 5 minutes later if no push arrives. Later calls leave it alone.
     if (state.lastMeasureAt === undefined && rateLimits.length > 0) state.lastMeasureAt = now
-    if (state.engineVersion === 'unknown') state.engineVersion = (await readVersion($)).engineVersion
+    // Read for this record only. A failed session.start read held the mode at off as an untested engine, and storing a later
+    // read would make the handoff records that follow show a tested version while the mode stays off.
+    const engineVersion = state.engineVersion === 'unknown' ? (await readVersion($)).engineVersion : state.engineVersion
     const advice = adviseConcurrency({ args: e, rateLimits, now, sampledAt: state.lastMeasureAt })
-    await writeAdviseRecord($, state, adviseTriggerValues(normalizeAdviceArgs(e).current, advice))
+    await writeAdviseRecord($, engineVersion, adviseTriggerValues(normalizeAdviceArgs(e).current, advice))
     return { value: advice }
   }).catch(($, e, next) => next(e))
 
