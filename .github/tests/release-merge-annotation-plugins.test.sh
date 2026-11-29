@@ -204,6 +204,14 @@ test_the_sweep_names_no_plugin_when_the_file_list_cannot_be_read() {
   assert_file_has "$TEST_DIR/sweep-err" "PR #111: cannot list its changed files; its annotations name no plugin"
 }
 
+test_the_sweep_notes_on_stderr_when_the_file_list_cannot_be_parsed() {
+  stage_release_pr 111 "$SHA_A" handoff failure
+  printf '%s\n' 'not json' >"$TEST_DIR/files-111.json"
+  sweep_stderr
+  assert_file_has "$TEST_DIR/sweep-err" "PR #111: cannot read its changed files; its annotations name no plugin"
+  assert_file_has "$TEST_DIR/sweep-err" "::warning title=Release PR #111 not merged::CI concluded failure at $SHA_A"
+}
+
 test_a_file_list_that_cannot_be_read_does_not_fail_the_sweep() {
   stage_release_pr 111 "$SHA_A" handoff failure
   rm "$TEST_DIR/files-111.json"
