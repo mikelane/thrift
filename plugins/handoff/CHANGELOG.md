@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/mikelane/thrift/compare/handoff-v0.4.0...handoff-v0.5.0) (2026-11-30)
+
+
+### Features
+
+* **handoff:** add the next-task seam on $.thrift ([#239](https://github.com/mikelane/thrift/issues/239)) ([8dd3907](https://github.com/mikelane/thrift/commit/8dd39070ded590d1b55a7bd0cfe39d552ccd7c80))
+
 ## [0.4.0](https://github.com/mikelane/thrift/compare/handoff-v0.3.8...handoff-v0.4.0) (2026-11-29)
 
 
