@@ -610,6 +610,35 @@ passed or read as a value. With `handoff` not loaded, the call throws a `TypeErr
 If `handoff`'s own hook for the call fails, the noun answers its default,
 `{ workers: min(current, max), reason: "unknown" }`, so a failure never raises the count.
 
+### `$.thrift.setNextTask` and `$.thrift.clearNextTask`
+
+```ts
+$.thrift.setNextTask({ text: string }) // -> Promise<{ accepted: boolean, replaced: boolean }>
+$.thrift.clearNextTask()               // -> Promise<{ cleared: boolean }>
+```
+
+After a handoff's `/clear`, `handoff` submits "Continue from the handoff note." into the fresh session
+(`continueAfterHandoff`). A coordinator that moves from one item to the next sets the task it wants
+instead, and `handoff` submits that text in place of the continue prompt.
+
+- **One pending task.** A second `setNextTask` replaces the first and answers `replaced: true`. Text that
+  is empty or only whitespace is refused with `accepted: false`, and the pending task stays as it was.
+  `clearNextTask` drops the pending task and answers `cleared: true`, or `cleared: false` when none was
+  pending.
+- **Same gate.** The task goes through the continue decision that the continue prompt does: it needs
+  `continueAfterHandoff` on, a mode other than `off`, a weak or no signal, an appended note, a handoff
+  clear (not a `/clear` you typed), and the fresh session still the one the note went to. It is submitted
+  with the same origin as the continue prompt.
+- **Cleared only on success.** The task is dropped when its submit succeeds. A skipped or failed continue
+  leaves it pending for the next handoff.
+- **Outlives the `/clear`.** The pending task is session state that the end-of-session reset leaves alone.
+  It is lost when the plugin restarts.
+- **Never logged.** The text reaches no `decisions.jsonl` record and no debug line. A `cleared` record
+  carries `next_task` instead (see the [decision log](#decision-log)), and only when a task was pending.
+
+If `handoff`'s own hook for a call fails, the noun answers its default, `{ accepted: false, replaced: false }`
+or `{ cleared: false }`.
+
 ### Fan-out: subagents are background work
 
 A coordinator that fans out to subagents does not have to tell `handoff`. A subagent whose status is
@@ -662,6 +691,7 @@ A check rebuilds this line through the code that writes the log and fails if the
 | `trigger_values.late_turn` | Present, as `true`, only on a `cleared` record, when a turn started in the old session after the handoff queued its `/clear` and before that clear ended the session. A prompt the engine had queued ahead of the `/clear` ran first. The note then ends with the "A turn ran in the previous session" line. Absent when no such turn started |
 | `trigger_values.continued` | Present only on a `cleared` record: what `continueAfterHandoff` did. `submitted` (the continue prompt was submitted in the fresh session), `skipped` (it was on but a condition did not hold; see `continue_skip`), or `off` (the setting is off, or the plugin ran in `off`) |
 | `trigger_values.continue_skip` | Present only when `continued` is `skipped`: `strong_signal` (the handoff followed a strong signal), `note_not_appended`, `held_prompt_sent` (a held, late, or newly sent prompt started a turn first), `session_moved` (a `/resume` moved you to another session before the continue prompt), `session_unknown` (a session id could not be read, so a move could not be told), `cleared_by_person` (you typed the `/clear` that ran first, so the continue prompt is not sent into the session you made), or `submit_failed` |
+| `trigger_values.next_task` | Present only on a `cleared` record, and only when a task from `$.thrift.setNextTask` was pending: `submitted` (it was submitted in place of the continue prompt) or `pending` (the continue was skipped or failed, or `continueAfterHandoff` is off, so it waits for the next handoff). Absent when no task was pending. Never the task text |
 | `trigger_values.held_groups` | Present only on a `cleared` record and on the `none` record that ends a handoff (reason `no_handoff_written`, `handoff_failed`, `session_ended`, `clear_failed`, `background_busy` from a handoff, or `compaction_failed` with `clear_skipped`). A refused press carries none, and neither does a `compaction_vetoed` or `compaction_failed` record written mid-handoff, which a handoff that goes on to clear writes. How many groups of prompts the handoff held, counting the prompt it carries: `0`, `1`, or `2` (one from a person, one from a scheduled trigger). It holds prompts from when it is scheduled until the note, every held prompt, and every prompt that arrived while those were delivered have been delivered (submitted, put in the prompt box, or written to the transcript). A prompt that arrived during the delivery counts toward the group of its origin. A handoff that is abandoned (including one whose `/clear` failed) holds prompts until they, and every prompt that arrived while they were put back, are back. A prompt sent after that is not counted. A count, never prompt text |
 | `trigger_values.held_unattended` | Present exactly when `held_groups` is: `true` when one of the held groups came from a scheduled trigger (including a scheduled prompt the handoff carries), `false` otherwise |
 | `trigger_values.handoff_unattended` | Present exactly when `held_groups` is: `true` when the handoff began from a scheduled trigger, `false` when a person began it. When the note is not appended, a scheduled handoff's note carries the held scheduled group; an attended handoff's note carries none |
@@ -904,6 +934,7 @@ prompts are delivered, and it is not guarded. After one, run `/handoff` again.
 | `hooks/clear-stage.ts` | The stages around the clear: the outcome before it (`preClearOutcome`), the handoff's own clear (`beginOwnClear`, `markOwnClearReturned`), a clear someone else ran (`recordForeignClear`, `recordForeignClearDone`, `whenForeignClearsSettled`), who cleared (`clearedByFor`), and a `/resume` held while the handoff's clear is queued, then replayed once that clear returns (`shouldHoldResume`, `holdResume`, `takeHeldResumes`) |
 | `hooks/turn-state.ts` | The turns: main and subagent turns starting and ending (`startMainTurn`, `endMainTurn`, `startSubagentTurn`, `endSubagentTurn`), prompts resubmitted after one (`queueResubmittedPrompt`), the note window (`beginNoteWindow`), and waiting for a turn to end (`waitForTurnEnd`, `releaseTurnEndWaiter`) |
 | `hooks/concurrency-advice.ts` | Pure rules of `$.thrift.advise`: argument defaults (`normalizeAdviceArgs`), `clampWorkers`, and the answer from a reading (`adviseConcurrency`) |
-| `hooks/thrift-noun.tsx` | `registerThriftNoun`: the `engine.create` step that adds `$.thrift` with a fail-safe default, handoff's `thrift.advise` hook, and the `session.measure` hook that records the time of the last push |
+| `hooks/thrift-noun.tsx` | `registerThriftNoun`: the `engine.create` step that adds `$.thrift` with fail-safe defaults, handoff's `thrift.advise`, `thrift.setNextTask` and `thrift.clearNextTask` hooks, and the `session.measure` hook that records the time of the last push |
+| `hooks/next-task.ts` | Pure rules of the next-task seam: `setNextTask`, `clearNextTask`, and `settleSubmittedNextTask` (drops the task a successful submit used) |
 | `hooks/record-writer.tsx` | `writeRecord` and `writeAdviseRecord`: appending a record to the decision log |
 | `types/index.d.ts` | The band's atom (an `Offer`, or a status line while writing the note or waiting for a turn), and the `Thrift*` types of `$.thrift` |

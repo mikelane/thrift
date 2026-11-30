@@ -59,6 +59,7 @@ const defaultWorld = (clock: MockClock): World => ({
   onClearEnded: undefined,
   onCommandRegistered: undefined,
   onAppended: undefined,
+  onSubmitting: undefined,
   clearOrigins: [],
   answersPersonClear: false,
   box: { text: '', cursor: 0 },

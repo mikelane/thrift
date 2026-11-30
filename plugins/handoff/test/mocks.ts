@@ -42,6 +42,8 @@ export type World = {
   onCommandRegistered: (() => Promise<void>) | undefined
   // Runs inside an append that went through, after the note is in the transcript: what the engine ran once the note was in.
   onAppended: (() => Promise<void>) | undefined
+  // Runs inside the mocked prompt.submit, before it answers: a call made here lands while a submit is in flight.
+  onSubmitting: (() => Promise<void>) | undefined
   // The origin kind and name of every clear that reached the mock, so a test can see whose clear ran.
   clearOrigins: string[]
   // A hook beneath the plugin answers a person's /clear in its place: no clear runs and no session ends.
@@ -173,7 +175,7 @@ export const installPromptMocks = (on: On, world: World) => {
     world.box = { text: e.text, cursor: e.text.length }
     return { isFilled: true }
   })
-  on('prompt.submit', (_$, e) => {
+  const answerSubmit = (e: { origin: { kind: string }; text: string }) => {
     world.isRunningSubmitHook = true
     world.submitHooks.shift()?.()
     world.isRunningSubmitHook = false
@@ -181,7 +183,9 @@ export const installPromptMocks = (on: On, world: World) => {
     if (world.submitDropped) return { drop: 'refused by another hook' }
     world.effects.push(`entered:${e.origin.kind}${'asUser' in e.origin && e.origin.asUser ? '+asUser' : ''}:${e.text}`)
     return { text: e.text }
-  })
+  }
+  // Answers in the same tick unless a test set onSubmitting, so only that test sees the wait.
+  on('prompt.submit', (_$, e) => (world.onSubmitting === undefined ? answerSubmit(e) : world.onSubmitting().then(() => answerSubmit(e))))
 }
 
 export const installCommandMocks = ($: Engine, on: On, world: World) => {

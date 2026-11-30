@@ -5,6 +5,7 @@ import { adviseConcurrency, normalizeAdviceArgs, unknownAdvice, type RateLimit }
 import { adviseTriggerValues } from './decision-record'
 import { debug } from './engine-log'
 import { readVersion } from './lifecycle-hooks'
+import { clearNextTask, setNextTask } from './next-task'
 import { writeAdviseRecord } from './record-writer'
 import type { SessionState } from './session-state'
 
@@ -22,7 +23,14 @@ export function registerThriftNoun(on: On, state: SessionState): void {
   // Not wrapped in .catch: a step that throws unloads the plugin, and this one only spreads the built `$` and adds a noun.
   on('engine.create', async (_$, e, next) => {
     const built = await next(e)
-    return { ...built, thrift: { advise: async (args: ThriftAdviseArgs) => unknownAdvice(args) } }
+    return {
+      ...built,
+      thrift: {
+        advise: async (args: ThriftAdviseArgs) => unknownAdvice(args),
+        setNextTask: async () => ({ accepted: false, replaced: false }),
+        clearNextTask: async () => ({ cleared: false }),
+      },
+    }
   })
 
   on('thrift.advise', async ($, e) => {
@@ -43,6 +51,11 @@ export function registerThriftNoun(on: On, state: SessionState): void {
       throw error
     }
   }).catch(($, e, next) => next(e))
+
+  // The task text is stored in session state only: no debug line or record below carries it.
+  on('thrift.setNextTask', async (_$, e) => ({ value: setNextTask(state, typeof e === 'object' && e !== null && 'text' in e ? e.text : undefined) })).catch(($, e, next) => next(e))
+
+  on('thrift.clearNextTask', async () => ({ value: clearNextTask(state) })).catch(($, e, next) => next(e))
 
   // The time of the last push, kept for the advisor. It is not cleared at session.end: a /clear does not age the reading.
   on('session.measure', async ($, e, next) => {

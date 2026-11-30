@@ -48,6 +48,7 @@ test('It returns the settings with a closed gate and an empty session from creat
     heldResumeReplay: null,
     foreignClearsRunning: 0,
     foreignClearReleasers: [],
+    pendingNextTask: null,
   })
 })
 
