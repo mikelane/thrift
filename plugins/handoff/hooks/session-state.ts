@@ -94,6 +94,9 @@ export type SessionState = Settings & {
   foreignClearsRunning: number
   // Resolvers of the deliveries waiting for foreignClearsRunning to reach zero.
   foreignClearReleasers: Array<() => void>
+  // The task a coordinator set through $.thrift.setNextTask, submitted in place of the continue prompt. resetForNewSession leaves
+  // it alone: it is set before the handoff and must outlive the handoff's own /clear. Its text is never logged.
+  pendingNextTask: string | null
 }
 
 // A reload that runs register again calls this again: see the SAFETY note at the call in register.tsx for what it
@@ -139,6 +142,7 @@ export const createState = (settings: Settings): SessionState => ({
   heldResumeReplay: null,
   foreignClearsRunning: 0,
   foreignClearReleasers: [],
+  pendingNextTask: null,
 })
 
 // The prompts a handoff holds and carries, and its stage, survive resetForNewSession: the clear happens in the middle of

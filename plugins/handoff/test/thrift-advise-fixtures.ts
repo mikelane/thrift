@@ -34,3 +34,28 @@ export const advise = async ($: Parameters<typeof startSession>[0], world: World
   if (line === undefined) throw new Error('the consumer logged no advice')
   return JSON.parse(line.slice('ADVISE '.length))
 }
+
+type NextTaskCall = { call: 'setNextTask'; text: string } | { call: 'clearNextTask' }
+
+// Like CONSUMER, for the next-task calls: the answer goes to the debug log as `NEXT_TASK <json>`.
+export const NEXT_TASK_CONSUMER: Plugin = {
+  name: 'next-task-consumer',
+  register(on) {
+    on('prompt.submit', async ($, e, next) => {
+      // The plugin's own prompts (the note, the continue text) pass by: only a task-notification carries a call.
+      if (e.origin.kind !== 'task-notification') return next(e)
+      const request: NextTaskCall = JSON.parse(e.text)
+      const answer = request.call === 'setNextTask' ? await $.thrift.setNextTask({ text: request.text }) : await $.thrift.clearNextTask()
+      $.ui.log(`NEXT_TASK ${JSON.stringify(answer)}`, { to: 'debug' })
+      return next(e)
+    })
+  },
+}
+
+export const callNextTask = async ($: Parameters<typeof startSession>[0], world: World, request: NextTaskCall): Promise<unknown> => {
+  const before = world.debugLines.length
+  await $.prompt.submit({ text: JSON.stringify(request), wait: false, origin: { kind: 'task-notification' } })
+  const line = world.debugLines.slice(before).find(text => text.startsWith('NEXT_TASK '))
+  if (line === undefined) throw new Error('the consumer logged no answer')
+  return JSON.parse(line.slice('NEXT_TASK '.length))
+}

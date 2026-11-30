@@ -26,6 +26,21 @@ const evaluation: Evaluation = {
 const heldFields = { held_groups: 1, held_unattended: false, handoff_unattended: true, held_restore: 'in_box' } as const
 
 describe('recordFromEvaluation', () => {
+  test('It records next_task submitted when the evaluation has it', () => {
+    const { trigger_values } = recordFromEvaluation(state, { ...evaluation, action: 'cleared', nextTask: 'submitted' }, NOW, 'abc')
+    expect(trigger_values).toMatchObject({ next_task: 'submitted' })
+  })
+
+  test('It records next_task pending when the evaluation has it', () => {
+    const { trigger_values } = recordFromEvaluation(state, { ...evaluation, action: 'cleared', nextTask: 'pending' }, NOW, 'abc')
+    expect(trigger_values).toMatchObject({ next_task: 'pending' })
+  })
+
+  test('It writes no next_task when the evaluation has none', () => {
+    const { trigger_values } = recordFromEvaluation(state, evaluation, NOW, 'abc')
+    expect(trigger_values).not.toHaveProperty('next_task')
+  })
+
   test('It records the floor as floor_tokens when the evaluation has one', () => {
     const { trigger_values } = recordFromEvaluation(state, { ...evaluation, floorTokens: 168_000 }, NOW, 'abc')
     expect(trigger_values).toMatchObject({ floor_tokens: 168_000 })

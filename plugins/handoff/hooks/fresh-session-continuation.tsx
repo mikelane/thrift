@@ -3,6 +3,7 @@ import type { EngineInterface } from 'claude-code'
 import { announce } from './announcement'
 import { registerHandoffCommand } from './command-registration'
 import { CONTINUE_PROMPT, decideContinue, type ContinueFields, type SessionCheck } from './continue-decision'
+import { settleSubmittedNextTask, type NextTaskOutcome } from './next-task'
 import { forgetHeldResumeReplay } from './clear-stage'
 import { heldGroupFields, leftoverStripFields, type ClearedBy, type SettledHandoff } from './decision-record'
 import { debug } from './engine-log'
@@ -76,12 +77,18 @@ type ContinueContext = {
   clearedBy: ClearedBy
 }
 
+type ContinueResult = { continueFields: ContinueFields; nextTask?: NextTaskOutcome }
+
+// A continue that did not submit leaves any pending task for the next handoff, and the record says so.
+const withNextTask = (state: SessionState, continueFields: ContinueFields): ContinueResult =>
+  state.pendingNextTask === null ? { continueFields } : { continueFields, nextTask: 'pending' }
+
 async function submitContinuePrompt(
   $: EngineInterface,
   state: SessionState,
   settledHandoff: SettledHandoff,
   { noteSessionId, noteDelivery, hasHeldPromptStartedTurn, clearedBy }: ContinueContext,
-): Promise<ContinueFields> {
+): Promise<ContinueResult> {
   const decide = (sessionCheck: SessionCheck, hasTurnStarted: boolean) =>
     decideContinue({
       isEnabled: state.continueAfterHandoff,
@@ -93,16 +100,21 @@ async function submitContinuePrompt(
       clearedBy,
     })
   const beforeTick = decide('same', hasHeldPromptStartedTurn)
-  if (!beforeTick.submit) return beforeTick.fields
+  if (!beforeTick.submit) return withNextTask(state, beforeTick.fields)
   // The session and turn checks run inside the tick, straight before the submit: the hold on prompts has ended, so a
   // /resume, /clear, or prompt the person sends before the tick is seen here rather than overtaken by the submit.
   return afterTick($, async () => {
     const decision = decide(await checkSession($, noteSessionId), hasHeldPromptStartedTurn || state.isTurnRunning)
-    if (!decision.submit) return decision.fields
+    if (!decision.submit) return withNextTask(state, decision.fields)
     const { isUnattended } = settledHandoff
-    const prompt: HeldPrompt = { text: CONTINUE_PROMPT, isUnattended, origin: noteOrigin(isUnattended), author: 'plugin' }
+    // Read here, straight before the submit, so a task set or cleared before the tick is the one that goes.
+    const nextTask = state.pendingNextTask
+    const prompt: HeldPrompt = { text: nextTask ?? CONTINUE_PROMPT, isUnattended, origin: noteOrigin(isUnattended), author: 'plugin' }
     const isSubmitted = await submitEntered($, state, prompt, 'could not submit the continue prompt', false)
-    return isSubmitted ? { continued: 'submitted' } : { continued: 'skipped', continue_skip: 'submit_failed' }
+    if (!isSubmitted) return withNextTask(state, { continued: 'skipped', continue_skip: 'submit_failed' })
+    if (nextTask === null) return { continueFields: { continued: 'submitted' } }
+    settleSubmittedNextTask(state, nextTask)
+    return { continueFields: { continued: 'submitted' }, nextTask: 'submitted' }
   })
 }
 
@@ -140,7 +152,7 @@ export async function continueInFreshSession(
   const deliveries = await sendHeldGroups($, state, groupsToSend, settledHandoff.isUnattended, { placement, holdBackPersonGroups: holdBackPerson })
   const late = await sendLateArrivals($, state, holdBackPerson)
   const hasHeldPromptStartedTurn = [...deliveries, ...late.deliveries].includes('submitted')
-  const continueFields = await submitContinuePrompt($, state, settledHandoff, { noteSessionId, noteDelivery, hasHeldPromptStartedTurn, clearedBy })
+  const { continueFields, nextTask } = await submitContinuePrompt($, state, settledHandoff, { noteSessionId, noteDelivery, hasHeldPromptStartedTurn, clearedBy })
   await writeRecord($, state, {
     ...settledHandoff.trigger,
     action: 'cleared',
@@ -152,6 +164,7 @@ export async function continueInFreshSession(
     compactedBeforeClear: settledHandoff.hasCompactedBeforeClear,
     lateTurn: hasLateTurn,
     continueFields,
+    nextTask,
     heldFields: {
       ...heldGroupFields(groupHeldPrompts([...settledHandoff.heldGroups, ...late.prompts])),
       handoff_unattended: settledHandoff.isUnattended,

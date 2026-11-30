@@ -1,5 +1,6 @@
 import type { ThriftAdvice, ThriftAdviceReason } from '../types'
 import type { ContinueFields, ContinueSkip } from './continue-decision'
+import type { NextTaskOutcome } from './next-task'
 import type { DecisionReason } from './decision-reasons'
 import type { ForkReason } from './fork-outcome'
 import type { NoteDelivery } from './handoff-note'
@@ -43,6 +44,7 @@ export type TriggerValues = {
   late_turn?: true
   continued?: ContinueFields['continued']
   continue_skip?: ContinueSkip
+  next_task?: NextTaskOutcome
 }
 
 type HeldGroupFields = Required<Pick<TriggerValues, 'held_groups' | 'held_unattended'>>
@@ -89,6 +91,7 @@ export type Evaluation = Trigger & {
   compactedBeforeClear?: boolean
   lateTurn?: boolean
   continueFields?: ContinueFields
+  nextTask?: NextTaskOutcome
   heldFields?: HeldRecordFields
   sessionId?: string
 }
@@ -183,7 +186,7 @@ export const recordFromEvaluation = (
   now: number,
   sessionId: string,
 ): DecisionRecord => {
-  const { action, point, signal, isBusy, contextTokens, cacheReadTokens, effectiveMode, reason, floorTokens, forkReason, note, clearedBy, hasSecondClear, noteSessionId, clearSkipCause, compactedBeforeClear, lateTurn, continueFields, heldFields } = evaluation
+  const { action, point, signal, isBusy, contextTokens, cacheReadTokens, effectiveMode, reason, floorTokens, forkReason, note, clearedBy, hasSecondClear, noteSessionId, clearSkipCause, compactedBeforeClear, lateTurn, continueFields, nextTask, heldFields } = evaluation
   const compactedFields: Pick<TriggerValues, 'compacted_before_clear'> = compactedBeforeClear ? { compacted_before_clear: true } : {}
   const lateTurnFields: Pick<TriggerValues, 'late_turn'> = lateTurn ? { late_turn: true } : {}
   return decisionRecord({
@@ -211,6 +214,7 @@ export const recordFromEvaluation = (
       ...compactedFields,
       ...lateTurnFields,
       ...continueFields,
+      ...(nextTask ? { next_task: nextTask } : {}),
       ...heldFields,
     },
   })

@@ -28,8 +28,16 @@ export type ThriftAdvice = {
   measuredAt?: string
 }
 
+export type ThriftSetNextTaskArgs = { text: string }
+
+export type ThriftSetNextTaskResult = { accepted: boolean; replaced: boolean }
+
+export type ThriftClearNextTaskResult = { cleared: boolean }
+
 export type Thrift = {
   advise: (args: ThriftAdviseArgs) => Promise<ThriftAdvice>
+  setNextTask: (args: ThriftSetNextTaskArgs) => Promise<ThriftSetNextTaskResult>
+  clearNextTask: () => Promise<ThriftClearNextTaskResult>
 }
 
 declare module 'claude-code' {
