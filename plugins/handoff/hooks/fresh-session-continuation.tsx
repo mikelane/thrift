@@ -109,7 +109,7 @@ async function submitContinuePrompt(
     const { isUnattended } = settledHandoff
     // Read here, straight before the submit, so a task set or cleared before the tick is the one that goes.
     const nextTask = state.pendingNextTask
-    const prompt: HeldPrompt = { text: nextTask ?? CONTINUE_PROMPT, isUnattended, origin: noteOrigin(isUnattended), author: 'plugin' }
+    const prompt: HeldPrompt = { text: nextTask?.text ?? CONTINUE_PROMPT, isUnattended, origin: noteOrigin(isUnattended), author: 'plugin' }
     const isSubmitted = await submitEntered($, state, prompt, 'could not submit the continue prompt', false)
     if (!isSubmitted) return withNextTask(state, { continued: 'skipped', continue_skip: 'submit_failed' })
     if (nextTask === null) return { continueFields: { continued: 'submitted' } }

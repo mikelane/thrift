@@ -96,7 +96,8 @@ export type SessionState = Settings & {
   foreignClearReleasers: Array<() => void>
   // The task a coordinator set through $.thrift.setNextTask, submitted in place of the continue prompt. resetForNewSession leaves
   // it alone: it is set before the handoff and must outlive the handoff's own /clear. Its text is never logged.
-  pendingNextTask: string | null
+  // An object, so a task is told apart by identity and not by its text.
+  pendingNextTask: { text: string } | null
 }
 
 // A reload that runs register again calls this again: see the SAFETY note at the call in register.tsx for what it
