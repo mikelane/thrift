@@ -1,10 +1,10 @@
 import type { ThriftAdvice, ThriftAdviceReason } from '../types'
 import type { ContinueFields, ContinueSkip } from './continue-decision'
-import type { NextTaskOutcome } from './next-task'
 import type { DecisionReason } from './decision-reasons'
 import type { ForkReason } from './fork-outcome'
 import type { NoteDelivery } from './handoff-note'
 import type { GroupDelivery } from './held-delivery'
+import type { NextTaskOutcome } from './next-task'
 import type { HeldPrompt, HeldPromptGroup, SessionState } from './session-state'
 import type { Mode, Signal } from './signals'
 

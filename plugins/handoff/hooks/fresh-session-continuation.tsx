@@ -80,7 +80,7 @@ type ContinueContext = {
 type ContinueResult = { continueFields: ContinueFields; nextTask?: NextTaskOutcome }
 
 // A continue that did not submit leaves any pending task for the next handoff, and the record says so.
-const withNextTask = (state: SessionState, continueFields: ContinueFields): ContinueResult =>
+const withPendingTaskOutcome = (state: SessionState, continueFields: ContinueFields): ContinueResult =>
   state.pendingNextTask === null ? { continueFields } : { continueFields, nextTask: 'pending' }
 
 async function submitContinuePrompt(
@@ -100,18 +100,18 @@ async function submitContinuePrompt(
       clearedBy,
     })
   const beforeTick = decide('same', hasHeldPromptStartedTurn)
-  if (!beforeTick.submit) return withNextTask(state, beforeTick.fields)
+  if (!beforeTick.submit) return withPendingTaskOutcome(state, beforeTick.fields)
   // The session and turn checks run inside the tick, straight before the submit: the hold on prompts has ended, so a
   // /resume, /clear, or prompt the person sends before the tick is seen here rather than overtaken by the submit.
   return afterTick($, async () => {
     const decision = decide(await checkSession($, noteSessionId), hasHeldPromptStartedTurn || state.isTurnRunning)
-    if (!decision.submit) return withNextTask(state, decision.fields)
+    if (!decision.submit) return withPendingTaskOutcome(state, decision.fields)
     const { isUnattended } = settledHandoff
     // Read here, straight before the submit, so a task set or cleared before the tick is the one that goes.
     const nextTask = state.pendingNextTask
     const prompt: HeldPrompt = { text: nextTask?.text ?? CONTINUE_PROMPT, isUnattended, origin: noteOrigin(isUnattended), author: 'plugin' }
     const isSubmitted = await submitEntered($, state, prompt, 'could not submit the continue prompt', false)
-    if (!isSubmitted) return withNextTask(state, { continued: 'skipped', continue_skip: 'submit_failed' })
+    if (!isSubmitted) return withPendingTaskOutcome(state, { continued: 'skipped', continue_skip: 'submit_failed' })
     if (nextTask === null) return { continueFields: { continued: 'submitted' } }
     settleSubmittedNextTask(state, nextTask)
     return { continueFields: { continued: 'submitted' }, nextTask: 'submitted' }

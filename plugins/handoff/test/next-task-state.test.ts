@@ -2,7 +2,9 @@ import { describe, expect, test } from 'claude-code/testing'
 
 import { clearNextTask, setNextTask, settleSubmittedNextTask } from '../hooks/next-task'
 
-const stateWith = (text: string | null) => ({ pendingNextTask: text === null ? null : { text } })
+const stateWith = (text: string | null): { pendingNextTask: { text: string } | null } => ({ pendingNextTask: text === null ? null : { text } })
+
+const stateHolding = (submitted: { text: string }) => ({ pendingNextTask: submitted })
 
 describe('setNextTask', () => {
   test('It stores the text and answers accepted without replaced when none was pending', () => {
@@ -58,30 +60,31 @@ describe('clearNextTask', () => {
 
 describe('settleSubmittedNextTask', () => {
   test('It drops the task that was submitted', () => {
-    const state = stateWith('A')
-    settleSubmittedNextTask(state, state.pendingNextTask!)
+    const submitted = { text: 'A' }
+    const state = stateHolding(submitted)
+    settleSubmittedNextTask(state, submitted)
     expect(state.pendingNextTask).toBeNull()
   })
 
   test('It keeps a task set while the submit ran', () => {
-    const state = stateWith('A')
-    const submitted = state.pendingNextTask!
+    const submitted = { text: 'A' }
+    const state = stateHolding(submitted)
     setNextTask(state, 'B')
     settleSubmittedNextTask(state, submitted)
     expect(state.pendingNextTask).toEqual({ text: 'B' })
   })
 
   test('It keeps a task set to the same text while the submit ran', () => {
-    const state = stateWith('A')
-    const submitted = state.pendingNextTask!
+    const submitted = { text: 'A' }
+    const state = stateHolding(submitted)
     setNextTask(state, 'A')
     settleSubmittedNextTask(state, submitted)
     expect(state.pendingNextTask).toEqual({ text: 'A' })
   })
 
   test('It leaves an already cleared task cleared', () => {
-    const state = stateWith('A')
-    const submitted = state.pendingNextTask!
+    const submitted = { text: 'A' }
+    const state = stateHolding(submitted)
     clearNextTask(state)
     settleSubmittedNextTask(state, submitted)
     expect(state.pendingNextTask).toBeNull()

@@ -628,7 +628,7 @@ instead, and `handoff` submits that text in place of the continue prompt.
 - **Same gate.** The task goes through the continue decision that the continue prompt does: it needs
   `continueAfterHandoff` on, a mode other than `off`, a weak or no signal, an appended note, a handoff
   clear (not a `/clear` you typed), and the fresh session still the one the note went to. It is submitted
-  with the plugin's origin and framing, as the continue prompt is.
+  with the same origin as the continue prompt.
 - **Cleared only on success.** The task is dropped when its submit succeeds. A skipped or failed continue
   leaves it pending for the next handoff.
 - **Outlives the `/clear`.** The pending task is session state that the end-of-session reset leaves alone.

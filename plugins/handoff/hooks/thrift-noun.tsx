@@ -1,6 +1,6 @@
 import type { EngineInterface, On } from 'claude-code'
 
-import type { ThriftAdviseArgs, ThriftSetNextTaskArgs } from '../types'
+import type { ThriftAdviseArgs } from '../types'
 import { adviseConcurrency, normalizeAdviceArgs, unknownAdvice, type RateLimit } from './concurrency-advice'
 import { adviseTriggerValues } from './decision-record'
 import { debug } from './engine-log'
@@ -27,7 +27,7 @@ export function registerThriftNoun(on: On, state: SessionState): void {
       ...built,
       thrift: {
         advise: async (args: ThriftAdviseArgs) => unknownAdvice(args),
-        setNextTask: async (_args: ThriftSetNextTaskArgs) => ({ accepted: false, replaced: false }),
+        setNextTask: async () => ({ accepted: false, replaced: false }),
         clearNextTask: async () => ({ cleared: false }),
       },
     }
@@ -53,7 +53,7 @@ export function registerThriftNoun(on: On, state: SessionState): void {
   }).catch(($, e, next) => next(e))
 
   // The task text is stored in session state only: no debug line or record below carries it.
-  on('thrift.setNextTask', async (_$, e) => ({ value: setNextTask(state, (e as Partial<ThriftSetNextTaskArgs> | undefined)?.text) })).catch(($, e, next) => next(e))
+  on('thrift.setNextTask', async (_$, e) => ({ value: setNextTask(state, typeof e === 'object' && e !== null && 'text' in e ? e.text : undefined) })).catch(($, e, next) => next(e))
 
   on('thrift.clearNextTask', async () => ({ value: clearNextTask(state) })).catch(($, e, next) => next(e))
 

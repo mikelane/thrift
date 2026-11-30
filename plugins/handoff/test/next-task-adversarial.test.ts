@@ -14,7 +14,7 @@ const handOff = async ($: Engine, world: World) => {
   await world.clock.settle()
 }
 
-describe('next task adversarial', () => {
+describe('a task set again while its own submit runs', () => {
   test('It keeps a task set to the same text while its submit ran', { plugins: [NEXT_TASK_CONSUMER], options: { handoffMode: 'ask', continueAfterHandoff: true } }, async ($, on) => {
     const world = install($, on)
     await startSession($)

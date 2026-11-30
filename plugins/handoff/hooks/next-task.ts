@@ -7,15 +7,15 @@ type PendingNextTask = NonNullable<SessionState['pendingNextTask']>
 // The text arrives from another plugin as whatever it passed, so it is checked here. Blank text is refused, not stored.
 export const setNextTask = (state: NextTaskState, text: unknown): ThriftSetNextTaskResult => {
   if (typeof text !== 'string' || text.trim() === '') return { accepted: false, replaced: false }
-  const replaced = state.pendingNextTask !== null
+  const hadPendingTask = state.pendingNextTask !== null
   state.pendingNextTask = { text }
-  return { accepted: true, replaced }
+  return { accepted: true, replaced: hadPendingTask }
 }
 
 export const clearNextTask = (state: NextTaskState): ThriftClearNextTaskResult => {
-  const cleared = state.pendingNextTask !== null
+  const hadPendingTask = state.pendingNextTask !== null
   state.pendingNextTask = null
-  return { cleared }
+  return { cleared: hadPendingTask }
 }
 
 // Dropped only if it is still the very task object that was submitted. Each setNextTask makes a new object, so one set while
