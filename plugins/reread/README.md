@@ -67,7 +67,7 @@ it goes down this list and stops at the first answer:
    error (a plugin above withheld or refused it), no longer begins with the text the model read (a
    plugin above answered in its place), or the conversation cannot be read, the read passes. Absence
    always means pass.
-6. **The stub would not be smaller.** The stub's cost is its result as JSON plus the context line, in
+6. **The stub would not be smaller.** The stub's cost is its result as JSON, which holds the note, in
    UTF-8 bytes. The text it replaces is what the model read the first time (for a range inside a full
    read, the lower-bound sum of those lines). If the stub is not strictly smaller, as for a very short
    file or a range of a few lines, the read passes, is logged as a `stub_not_smaller` pass with the
@@ -84,16 +84,21 @@ pointed elsewhere while the tool ran.
 
 ### What the model sees
 
-The result is Claude Code's own `{ type: "file_unchanged", file: { filePath } }`, which Claude Code
-checks against `Read`'s output schema and renders with `Read`'s own text. Beside it the plugin adds
-one line of context, for example:
+The result is an ordinary `Read` result of type `text`, with the note as its content:
+`{ type: "text", file: { filePath, content: <note>, numLines: 1, startLine: 1, totalLines: 1 } }`.
+Claude Code checks a resolved result against `Read`'s output schema, which lists `text`, `image`,
+`notebook`, `pdf` and `parts`; the plugin's earlier `file_unchanged` result is not among them, and
+Claude Code 2.1.335 refused it as a tool error. The plugin adds no separate context line: the note
+is the result, so the model reads it once. For example:
 
 > reread: /work/a.ts is unchanged since you read it at turn 3 (same content, 120 lines). Its
 > contents are earlier in this conversation. Read it again only if you need it in full.
 
 The turn is the number of prompts you had sent when the file was read. The line count is the lines
-the repeat asked for. Claude Code renders the `file_unchanged` result as its own text, quoted under
-[What has been verified live](#what-has-been-verified-live).
+the repeat asked for. The "What has been verified live" runs below predate this shape: they saw
+Claude Code render a `file_unchanged` result as its own text, with the note as a separate context
+line. Claude Code 2.1.335 was run live with the `text` stub (`scripts/live/live.sh reread
+dedupe-after-bash`): the repeat Read shows as `Read 1 file`, not as failed.
 
 ### What drops the tracked reads
 
@@ -144,7 +149,7 @@ a build older than 2.1.308 or not a release.
 | `trigger_values.bytes_saved` | `act` and `ask` only, on a `dedupe`: the net bytes the stub kept out of the context, `gross_bytes - stub_bytes`. Always positive: a stub that would not be smaller is not sent. |
 | `trigger_values.bytes_would_save` | `off` only, on a `dedupe`: the same net figure, for the saving a stub would have made |
 | `trigger_values.gross_bytes` | On a `dedupe` or a `stub_not_smaller` pass: the UTF-8 bytes of the text the model read the first time, line numbers included. For a range inside a full read, the bytes of those lines in the file's own text, which leaves out the line-number prefixes, so it is a lower bound. |
-| `trigger_values.stub_bytes` | On a `dedupe` or a `stub_not_smaller` pass: the bytes of the stub result as JSON plus the context line. Claude Code's rendering of the result is not visible to a hook, so this is an estimate. |
+| `trigger_values.stub_bytes` | On a `dedupe` or a `stub_not_smaller` pass: the bytes of the stub result as JSON, note included. Claude Code's rendering of the result is not visible to a hook, so this is an estimate. |
 | `trigger_values.lines` | On a `dedupe`: the lines the repeat asked for |
 | `trigger_values.range_kind` | On a `dedupe`: `full` (the whole file), `range` (the same range as an earlier read) or `subrange` (a range inside an earlier read of the whole file) |
 | `trigger_values.turns_since_read` | On a `dedupe`: prompts sent since the file was read |
@@ -204,7 +209,7 @@ means fewer stubs until the files are read once more.
   from the file's full line, so its bytes, and `bytes_saved`, are overstated for that range. The
   limit was not reached live (a 5000-character line was shown in full; see "Not verified live").
 - **The stub size is an estimate.** The comparison behind `stub_not_smaller` counts the stub as its
-  result as JSON plus the context line, because a hook cannot see how Claude Code renders the
+  result as JSON, note included, because a hook cannot see how Claude Code renders the
   result. For a subrange the replaced text is the lower-bound sum, which leaves out the line-number
   prefixes, so a borderline subrange may pass when a stub would just have won.
 - **Read before Edit after a stub.** Claude Code refuses an `Edit` of a file the model has not read.

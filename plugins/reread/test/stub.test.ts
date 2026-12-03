@@ -1,3 +1,4 @@
+import type { BuiltinToolResults } from 'claude-code'
 import { describe, expect, test } from 'claude-code/testing'
 
 import { lineByteLengths, savingsOf, stubContextLine, stubIsSmaller, stubResult, utf8Bytes } from '../hooks/stub'
@@ -26,9 +27,26 @@ describe('lineByteLengths', () => {
   })
 })
 
+const ACCEPTED_READ_TYPES = ['text', 'image', 'notebook', 'pdf', 'parts']
+
 describe('stubResult', () => {
-  test('It answers with the native file_unchanged result for the path as given', () => {
-    expect(stubResult('/work/a.ts')).toEqual({ type: 'file_unchanged', file: { filePath: '/work/a.ts' } })
+  test('It answers with a text Read result that carries the note as its content', () => {
+    expect(stubResult('/work/a.ts', 'the note')).toEqual({
+      type: 'text',
+      file: { filePath: '/work/a.ts', content: 'the note', numLines: 1, startLine: 1, totalLines: 1 },
+    })
+  })
+
+  test('It uses a result type the Read tool accepts, never file_unchanged', () => {
+    expect(ACCEPTED_READ_TYPES).toContain(stubResult('/work/a.ts', 'n').type)
+  })
+
+  test('It is typed as the declared Read result, so a type outside the declared set fails tsc', () => {
+    // @ts-expect-error file_unchanged is not a variant of the Read result the declarations list
+    const refused: BuiltinToolResults['Read'] = { type: 'file_unchanged', file: { filePath: '/work/a.ts' } }
+    expect(refused.type).toBe('file_unchanged')
+    const accepted: BuiltinToolResults['Read'] = stubResult('/work/a.ts', 'n')
+    expect(accepted.type).toBe('text')
   })
 })
 
@@ -47,10 +65,9 @@ describe('stubContextLine', () => {
 })
 
 describe('savingsOf', () => {
-  test('It takes the gross bytes the caller gives and the bytes of the stub result and context line', () => {
-    const stub = stubResult('/work/a.ts')
-    const line = stubContextLine('/work/a.ts', 1, 3)
-    expect(savingsOf(900, stub, line)).toEqual({ grossBytes: 900, stubBytes: utf8Bytes(JSON.stringify(stub)) + utf8Bytes(line) })
+  test('It takes the gross bytes the caller gives and the bytes of the stub result as JSON', () => {
+    const stub = stubResult('/work/a.ts', stubContextLine('/work/a.ts', 1, 3))
+    expect(savingsOf(900, stub)).toEqual({ grossBytes: 900, stubBytes: utf8Bytes(JSON.stringify(stub)) })
   })
 })
 

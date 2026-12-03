@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import { install } from './world'
-import { isStub, read, triggerValues } from './world-actions'
+import { contentOf, isStub, read, triggerValues } from './world-actions'
 import { LARGE_FILE, putFile } from './world-files'
 
 const ACT = { options: { readMode: 'act' } }
@@ -17,7 +17,7 @@ describe('readTool: a limit that is zero or negative', () => {
     putFile(world, '/work/a.ts', LARGE_FILE)
     await read($, '/work/a.ts')
     const inside = await read($, '/work/a.ts', { offset: 2, limit: -2 })
-    expect(inside.context).toEqual([LINES_TO_END])
+    expect(contentOf(inside.result)).toBe(LINES_TO_END)
   })
 
   test('It records a negative limit inside a full read with the lines to the end of the file', ACT, async ($, on) => {
@@ -33,6 +33,6 @@ describe('readTool: a limit that is zero or negative', () => {
     putFile(world, '/work/a.ts', LARGE_FILE)
     await read($, '/work/a.ts')
     const inside = await read($, '/work/a.ts', { offset: 2, limit: 0 })
-    expect([isStub(inside), inside.context]).toEqual([true, [LINES_TO_END]])
+    expect([isStub(inside), contentOf(inside.result)]).toEqual([true, LINES_TO_END])
   })
 })

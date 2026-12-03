@@ -48,8 +48,8 @@ describe('engineInfo: an engine older than the minimum', () => {
     putFile(world, '/work/a.ts', SEVEN_LINES)
     await read($, '/work/a.ts')
     await read($, '/work/a.ts')
-    // SEVEN_LINES costs 1465 bytes as read; the stub and its context line cost 232.
-    expect([lastRecord(world).action, triggerValues(world).bytes_would_save, 'bytes_saved' in triggerValues(world)]).toEqual(['none', 1233, false])
+    // SEVEN_LINES costs 1465 bytes as read; the stub costs 277.
+    expect([lastRecord(world).action, triggerValues(world).bytes_would_save, 'bytes_saved' in triggerValues(world)]).toEqual(['none', 1188, false])
   })
 })
 

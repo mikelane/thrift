@@ -18,11 +18,12 @@ reread_prepare() {
 }
 
 # reread_start <name>: a session with the prepared copy loaded. Read and Edit are the only tools it
-# may use; --permission-mode dontAsk denies the rest.
+# may use, plus the entries in REREAD_EXTRA_TOOLS (a comma-led list such as ',Bash(true)');
+# --permission-mode dontAsk denies the rest.
 reread_start() {
   local name=$1
   live_start "$name" --settings "$LIVE_RUN/settings.json" --plugin-dir "$LIVE_RUN/plugin" \
-    --allowedTools 'Read,Edit'
+    --allowedTools "Read,Edit${REREAD_EXTRA_TOOLS:-}"
   wait_for "the reread plugin to start in '$name'" \
     log_has "$name" 'hooks module reread@inline loaded'
 }

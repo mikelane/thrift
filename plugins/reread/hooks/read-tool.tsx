@@ -167,13 +167,13 @@ async function passUntracked($: EngineInterface, subject: Subject, proceed: Proc
 
 // What a dedupe is recorded as, the same whether the stub was sent (act, ask) or only counted (off).
 async function dedupeEvaluation($: EngineInterface, call: ReadCall, request: ReadRequest, found: Found) {
-  const line = stubContextLine(call.file_path, found.tracked.turn, coveredLines(found, request))
+  const result = stubResult(call.file_path, stubContextLine(call.file_path, found.tracked.turn, coveredLines(found, request)))
   return {
-    line,
+    result,
     evaluation: {
       decision: 'dedupe' as const,
       reason: found.match === 'exact' ? ('exact_repeat' as const) : ('inside_full_read' as const),
-      savings: savingsOf(grossBytesOf(found, request), stubResult(call.file_path), line),
+      savings: savingsOf(grossBytesOf(found, request), result),
       lines: coveredLines(found, request),
       rangeKind: rangeKindOf(found, request),
       turnsSinceRead: (await $.session.turns()) - found.tracked.turn,
@@ -181,14 +181,14 @@ async function dedupeEvaluation($: EngineInterface, call: ReadCall, request: Rea
   }
 }
 
-async function answerWithStub($: EngineInterface, state: SessionState, attempt: Attempt, found: Found, { line, evaluation }: DedupeEvaluation) {
+async function answerWithStub($: EngineInterface, state: SessionState, attempt: Attempt, found: Found, { result, evaluation }: DedupeEvaluation) {
   const { subject, call, request } = attempt
   found.tracked.stubbedKeys.add(request.key)
   if (subject.engine.effectiveMode === 'ask') {
     $.ui.log(`${call.file_path} is unchanged, so the repeat Read got a stub instead of its contents (${evaluation.savings.grossBytes - evaluation.savings.stubBytes} bytes saved)`)
   }
   await note($, subject, { ...evaluation, pathHash: await pathHash(state.salt, request.realPath) })
-  return { result: stubResult(call.file_path), context: [line] }
+  return { result }
 }
 
 // In off the tool runs and the evaluation is logged as the saving a stub would have made.
