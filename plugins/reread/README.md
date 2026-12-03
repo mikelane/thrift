@@ -211,7 +211,7 @@ means fewer stubs until the files are read once more.
   Whether a stub counts as having read it is Claude Code's own check, which does not run under
   `claude plugin test`, so the tests cannot cover it. In the 2.1.308 Desktop check an `Edit` right
   after a stub was accepted, and so was one after a stub and an override.
-- **Files that change without a tool the plugin watches.** `Write`, `Edit`, `MultiEdit`,
+- **Files that change without a tool the plugin watches.** `Write`, `Edit`, `MultiEdit` and
   `NotebookEdit` drop the tracked reads. A file changed by anything else (a `Bash` command, an MCP
   tool, an editor, another process) is caught only by the size and modified-time check and the
   hash, which run on every candidate repeat. A file a `Bash` command changed and then restored to
@@ -245,8 +245,8 @@ Every step ran in one user turn, and every record had `mode: active` and `effect
 | L. A 30-line file with a BOM, read twice | Full (31 lines, BOM not shown), then a stub (435/267/168) |
 | M. A 20-line file whose line 5 is 5000 `x`, read twice | Full (21 lines, line 5 not truncated), then a stub (5294/277/5017) |
 
-This table is from a run before `Bash` stopped dropping reads. Steps I and the `invalidate`, `bash`
-records below describe that earlier behavior, not the current one.
+This table is from a run before `Bash` stopped dropping reads. Step I, and the `invalidate` records
+with reason `bash` below, describe that earlier behavior, not the current one.
 
 Stub byte counts are `gross_bytes`/`stub_bytes`/`bytes_saved`. A `Bash` call that created the K, L
 and M files logged `invalidate`, `bash`, 1 dropped.
@@ -271,7 +271,8 @@ The same run also showed:
 - `lines` in the record and the context line counts the trailing empty line (81 for an 80-line
   file), the same as the `Read` tool's own numbering.
 - An `Edit` after a stubbed read is accepted. Claude Code still treats the file as read.
-- `Edit` and (at the time) `Bash` invalidation work, and `dropped` counts the entries cleared.
+- `Edit` invalidation works, and so did `Bash` invalidation at the time. `dropped` counts the entries
+  cleared.
 - Subagent reads are tracked and stubbed apart from the parent's, with the same stub text.
 - All 17 path-specific records carry `path_hash`. The 4 `invalidate` records carry `dropped` and no
   `path_hash`. No record contains a raw path or file contents.
@@ -349,7 +350,9 @@ Not run in this check: steps D, F to J and M, `off` and `act`, and a subagent.
   one user turn, so every stub says "turn 1").
 - Rewind, and whether `$.session.messages()` reflects it.
 - `precompute` install.
-- A file changed on disk by something other than `Edit` in the session, and the `Bash` cases without a drop (an unchanged file stubbed after `Bash`, a file a `Bash` command edited passed as `changed`).
+- A file changed on disk by something other than `Edit` in the session.
+- The `Bash` cases now that it drops nothing: an unchanged file stubbed after `Bash`, and a file a
+  `Bash` command edited passed as `changed`.
 - The content-mismatch path. No step produced a read that was not tracked, so the fail-safe pass for
   mismatched content was not seen live.
 - A line longer than the `Read` tool's own per-line truncation limit (the 5000-character line was
