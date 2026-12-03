@@ -102,3 +102,22 @@ reread_pane_lacks() {
   screen=$(pane "$1") || return 1
   ! text_matches "$2" "$screen"
 }
+
+# The engine's refusal of a stub result, and the screen's mark of a failed tool call (the plugin's own
+# old stub drew "Read 1 file · 1 failed").
+REREAD_SHAPE_REFUSAL='does not match its output shape'
+REREAD_FAILED_READ='Read 1 file · 1 failed'
+
+# reread_log_lacks <name> <regex>: the debug log can be read and has no match.
+reread_log_lacks() { [[ -f "$(debug_log_of "$1")" ]] && ! log_has "$1" "$2"; }
+
+# reread_check_no_refusal <name> <what>: <what> names the Read ("the second Read"). Checks that the
+# debug log has no shape refusal and the screen shows neither the refusal nor a failed Read.
+reread_check_no_refusal() {
+  local name=$1 what=$2
+  check "$what is not a tool error" \
+    "the debug log shows the engine refusing the result ($REREAD_SHAPE_REFUSAL)" \
+    reread_log_lacks "$name" "$REREAD_SHAPE_REFUSAL"
+  check 'the screen shows no failed Read and no shape refusal' 'the pane shows a failed Read' \
+    reread_pane_lacks "$name" "$REREAD_SHAPE_REFUSAL|$REREAD_FAILED_READ"
+}

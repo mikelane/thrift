@@ -4,15 +4,11 @@
 # and reads it again. The size/mtime/hash check must run: the record is pass/changed, never
 # override/override_after_stub, and the Read is not a tool error.
 
-REREAD_SHAPE_REFUSAL='does not match its output shape'
-REREAD_FAILED_READ='Read 1 file · 1 failed'
 REREAD_CHANGED_PASS='.action == "pass" and .trigger_values.reason == "changed"
   and .mode == "active" and .trigger_values.effective_mode == "act"'
 REREAD_ANY_OVERRIDE='.trigger_values.reason == "override_after_stub"'
 REREAD_ANY_STUB='.action == "dedupe"'
 
-# reread_log_lacks <name> <regex>: the debug log can be read and has no match.
-reread_log_lacks() { [[ -f "$(debug_log_of "$1")" ]] && ! log_has "$1" "$2"; }
 reread_step_lacks() { ! reread_step_has "$1"; }
 file_ends_with_line() { [[ "$(tail -n 1 -- "$1")" == "$2" ]]; }
 
@@ -22,7 +18,7 @@ scenario_run() {
   local append_command="$LIVE_RUN/append-line.sh"
   mkdir -p -- "$LIVE_RUN/probe"
   reread_make_long_file "$file"
-  printf '#!/bin/sh\necho %s >> %s\n' "$appended_line" "$file" >"$append_command"
+  printf '#!/bin/sh\necho %q >> %q\n' "$appended_line" "$file" >"$append_command"
   chmod +x "$append_command"
   reread_prepare act
   REREAD_EXTRA_TOOLS=",Bash($append_command)" reread_start a
@@ -42,9 +38,5 @@ scenario_run() {
     reread_step_lacks "$REREAD_ANY_OVERRIDE"
   check 'the second Read is not a stub' 'the second Read was answered with a dedupe' \
     reread_step_lacks "$REREAD_ANY_STUB"
-  check 'the second Read is not a tool error' \
-    "the debug log shows the engine refusing the result ($REREAD_SHAPE_REFUSAL)" \
-    reread_log_lacks a "$REREAD_SHAPE_REFUSAL"
-  check 'the screen shows no failed Read and no shape refusal' 'the pane shows a failed Read' \
-    reread_pane_lacks a "$REREAD_SHAPE_REFUSAL|$REREAD_FAILED_READ"
+  reread_check_no_refusal a 'the second Read'
 }

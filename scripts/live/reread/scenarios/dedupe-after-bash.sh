@@ -3,14 +3,8 @@
 # reads a 120-line file, runs a no-op Bash command, and reads the file again. The second Read must not
 # be a tool error ("does not match its output shape"; the screen draws "Read 1 file · 1 failed"), and its decision record is dedupe/exact_repeat.
 
-REREAD_SHAPE_REFUSAL='does not match its output shape'
-# The screen's mark of a failed tool call: the plugin's own old stub drew "Read 1 file · 1 failed".
-REREAD_FAILED_READ='Read 1 file · 1 failed'
 REREAD_ACT_STUB='.action == "dedupe" and .trigger_values.reason == "exact_repeat"
   and .mode == "active" and .trigger_values.effective_mode == "act"'
-
-# reread_log_lacks <name> <regex>: the debug log can be read and has no match.
-reread_log_lacks() { [[ -f "$(debug_log_of "$1")" ]] && ! log_has "$1" "$2"; }
 
 scenario_run() {
   local file="$LIVE_RUN/probe/long.txt"
@@ -28,9 +22,5 @@ scenario_run() {
   show_pane a 'at the end' 14
   check 'the repeat is a dedupe/exact_repeat in act' 'no active act dedupe/exact_repeat record' \
     reread_step_has "$REREAD_ACT_STUB"
-  check 'the second Read is not a tool error' \
-    "the debug log shows the engine refusing the result ($REREAD_SHAPE_REFUSAL)" \
-    reread_log_lacks a "$REREAD_SHAPE_REFUSAL"
-  check 'the screen shows no failed Read and no shape refusal' 'the pane shows a failed Read' \
-    reread_pane_lacks a "$REREAD_SHAPE_REFUSAL|$REREAD_FAILED_READ"
+  reread_check_no_refusal a 'the second Read'
 }
