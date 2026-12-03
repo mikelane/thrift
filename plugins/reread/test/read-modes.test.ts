@@ -47,8 +47,8 @@ describe('readTool in off', () => {
     await read($, '/work/a.ts')
     await read($, '/work/a.ts')
     const { bytes_would_save, gross_bytes, stub_bytes } = triggerValues(world)
-    // SEVEN_LINES costs 1465 bytes as read; the stub and its context line cost 232.
-    expect([gross_bytes, stub_bytes, bytes_would_save]).toEqual([1465, 232, 1233])
+    // SEVEN_LINES costs 1465 bytes as read; the stub costs 277.
+    expect([gross_bytes, stub_bytes, bytes_would_save]).toEqual([1465, 277, 1188])
   })
 
   test('It leaves bytes_saved out of the record', OFF, async ($, on) => {

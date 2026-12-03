@@ -33,5 +33,12 @@ export const lastRecord = (world: World): LogRecord => {
 
 export const triggerValues = (world: World) => lastRecord(world).trigger_values
 
-export const isStub = (answer: ToolCallResult): boolean =>
-  typeof answer.result === 'object' && answer.result !== null && Reflect.get(answer.result, 'type') === 'file_unchanged'
+export const contentOf = (result: unknown): unknown => {
+  const file = typeof result === 'object' && result !== null ? Reflect.get(result, 'file') : undefined
+  return typeof file === 'object' && file !== null ? Reflect.get(file, 'content') : undefined
+}
+
+export const isStub = (answer: ToolCallResult): boolean => {
+  const content = contentOf(answer.result)
+  return typeof content === 'string' && content.startsWith('reread: ')
+}

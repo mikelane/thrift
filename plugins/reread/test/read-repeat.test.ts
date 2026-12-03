@@ -1,8 +1,11 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import { install } from './world'
-import { isStub, lastRecord, read, startSession, triggerValues } from './world-actions'
+import { contentOf, isStub, lastRecord, read, startSession, triggerValues } from './world-actions'
 import { putFile, SEVEN_LINES } from './world-files'
+
+const UNCHANGED_NOTE =
+  'reread: /work/a.ts is unchanged since you read it at turn 1 (same content, 7 lines). Its contents are earlier in this conversation. Read it again only if you need it in full.'
 
 const ACT = { options: { readMode: 'act' } }
 
@@ -14,12 +17,15 @@ describe('readTool: a repeat Read of an unchanged file in act', () => {
     expect([isStub(first), world.readsThatRan.length]).toEqual([false, 1])
   })
 
-  test('It answers the repeat with the native file_unchanged result', ACT, async ($, on) => {
+  test('It answers the repeat with a text Read result whose content is the note', ACT, async ($, on) => {
     const world = install($, on)
     putFile(world, '/work/a.ts', SEVEN_LINES)
     await read($, '/work/a.ts')
     const second = await read($, '/work/a.ts')
-    expect(second.result).toEqual({ type: 'file_unchanged', file: { filePath: '/work/a.ts' } })
+    expect(second.result).toEqual({
+      type: 'text',
+      file: { filePath: '/work/a.ts', content: UNCHANGED_NOTE, numLines: 1, startLine: 1, totalLines: 1 },
+    })
   })
 
   test('It does not run the tool for the repeat', ACT, async ($, on) => {
@@ -30,15 +36,16 @@ describe('readTool: a repeat Read of an unchanged file in act', () => {
     expect(world.readsThatRan.length).toBe(1)
   })
 
-  test('It adds one context line naming the path, the turn and the line count', ACT, async ($, on) => {
+  test('It puts the note, naming the path, the turn and the line count, in the result and adds no context line', ACT, async ($, on) => {
     const world = install($, on)
     putFile(world, '/work/a.ts', SEVEN_LINES)
     world.turns = 3
     await read($, '/work/a.ts')
     world.turns = 5
     const second = await read($, '/work/a.ts')
-    expect(second.context).toEqual([
+    expect([contentOf(second.result), second.context]).toEqual([
       'reread: /work/a.ts is unchanged since you read it at turn 3 (same content, 7 lines). Its contents are earlier in this conversation. Read it again only if you need it in full.',
+      undefined,
     ])
   })
 
@@ -64,9 +71,9 @@ describe('readTool: a repeat Read of an unchanged file in act', () => {
     putFile(world, '/work/a.ts', SEVEN_LINES)
     await read($, '/work/a.ts')
     const inside = await read($, '/work/a.ts', { offset: 2, limit: 3 })
-    expect(inside.context).toEqual([
+    expect(contentOf(inside.result)).toBe(
       'reread: /work/a.ts is unchanged since you read it at turn 1 (same content, 3 lines). Its contents are earlier in this conversation. Read it again only if you need it in full.',
-    ])
+    )
   })
 
   test('It tracks the real path, so a symlink and its target are one file', ACT, async ($, on) => {
@@ -75,7 +82,7 @@ describe('readTool: a repeat Read of an unchanged file in act', () => {
     world.links.set('/work/link.ts', '/work/a.ts')
     await read($, '/work/a.ts')
     const viaLink = await read($, '/work/link.ts')
-    expect(viaLink.result).toEqual({ type: 'file_unchanged', file: { filePath: '/work/link.ts' } })
+    expect(contentOf(viaLink.result)).toContain('reread: /work/link.ts is unchanged')
   })
 })
 
@@ -125,8 +132,8 @@ describe('readTool: the record of a Read evaluation', () => {
     await read($, '/work/a.ts')
     await read($, '/work/a.ts')
     const { bytes_saved, gross_bytes, stub_bytes } = triggerValues(world)
-    // SEVEN_LINES costs 1465 bytes as read; the stub and its context line cost 232.
-    expect([gross_bytes, stub_bytes, bytes_saved]).toEqual([1465, 232, 1233])
+    // SEVEN_LINES costs 1465 bytes as read; the stub costs 277.
+    expect([gross_bytes, stub_bytes, bytes_saved]).toEqual([1465, 277, 1188])
   })
 
   test('It records the turns since the read', ACT, async ($, on) => {

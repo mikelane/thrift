@@ -116,9 +116,9 @@ describe('writeRecord', () => {
     expect(lastRecord(world).trigger_values).toEqual({
       decision: 'dedupe',
       reason: 'exact_repeat',
-      bytes_saved: 1233,
+      bytes_saved: 1188,
       gross_bytes: 1465,
-      stub_bytes: 232,
+      stub_bytes: 277,
       lines: 7,
       range_kind: 'full',
       turns_since_read: 0,

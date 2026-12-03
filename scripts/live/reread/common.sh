@@ -18,11 +18,12 @@ reread_prepare() {
 }
 
 # reread_start <name>: a session with the prepared copy loaded. Read and Edit are the only tools it
-# may use; --permission-mode dontAsk denies the rest.
+# may use, plus the entries in REREAD_EXTRA_TOOLS (a comma-led list such as ',Bash(true)');
+# --permission-mode dontAsk denies the rest.
 reread_start() {
   local name=$1
   live_start "$name" --settings "$LIVE_RUN/settings.json" --plugin-dir "$LIVE_RUN/plugin" \
-    --allowedTools 'Read,Edit'
+    --allowedTools "Read,Edit${REREAD_EXTRA_TOOLS:-}"
   wait_for "the reread plugin to start in '$name'" \
     log_has "$name" 'hooks module reread@inline loaded'
 }
@@ -42,6 +43,16 @@ reread_make_probe_files() {
   for number in $(seq 1 30); do
     printf 'line %d of the crlf file, %s\r\n' "$number" "$padding" >>"$dir/crlf.txt"
     printf 'line %d of the bom file, %s\n' "$number" "$padding" >>"$dir/bom.txt"
+  done
+}
+
+# reread_make_long_file <path>: a 120-line file, each line long enough that a stub is smaller than
+# the text it replaces.
+reread_make_long_file() {
+  local file=$1 number
+  : >"$file"
+  for number in $(seq 1 120); do
+    printf 'line %d of the 120-line file, kept long enough to outweigh a stub\n' "$number" >>"$file"
   done
 }
 
