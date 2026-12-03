@@ -5,7 +5,7 @@
 # file's real contents, then (b) reads another file twice, reads it a third time (the override) and
 # Edits it (the third Read is logged, not judged). Both Edits must be applied to the real file and not refused as an unread file.
 
-REREAD_STUB_ACT='.action == "dedupe" and .trigger_values.reason == "exact_repeat"
+REREAD_ACT_STUB='.action == "dedupe" and .trigger_values.reason == "exact_repeat"
   and .mode == "active" and .trigger_values.effective_mode == "act"'
 REREAD_EDIT_REFUSALS='has not been read|does not match its output shape|Read 1 file · 1 failed|String to replace not found'
 
@@ -26,7 +26,7 @@ scenario_run() {
   reread_step a "$(reread_read_prompt "$first" '')"
   reread_step a "$(reread_read_prompt "$first" ' again, even though you read it before')"
   check 'a: the repeat is a stub' 'no active act dedupe/exact_repeat record' \
-    reread_step_has "$REREAD_STUB_ACT"
+    reread_step_has "$REREAD_ACT_STUB"
   reread_step a "Call the Edit tool on $first to replace 'line 40 of the 120-line file' with \
 'line forty of the 120-line file'. Reply with only: done"
   show_pane a 'after the Edit following a stub' 14
