@@ -11,7 +11,7 @@ const TINY_BODY = 'sentinel-tiny-body'
 
 const LEAKABLE = ['/work', 'secret-project', 'big.ts', 'tiny.ts', 'sentinel-big-body', 'sentinel-tiny-body']
 
-const COMMON_REASONS = ['first_read', 'inside_full_read', 'exact_repeat', 'edit', 'bash', 'stub_not_smaller']
+const COMMON_REASONS = ['first_read', 'inside_full_read', 'exact_repeat', 'edit', 'stub_not_smaller']
 
 // An override needs a stub to have been sent, and off sends none.
 const MODES = [

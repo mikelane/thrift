@@ -102,10 +102,11 @@ the repeat asked for. Claude Code renders the `file_unchanged` result as its own
 | The session ends, for any reason (`/clear`, resume, branch, exit) | Everything |
 | A compaction of a loop, for any trigger including `precompute`, once it has run and was not vetoed | That loop's reads |
 | `Write`, `Edit`, `MultiEdit` or `NotebookEdit`, from any loop | That path (its real path, and the path as given) in every loop |
-| `Bash`, from any loop | Everything in every loop, because a command can change any file |
+| `Bash`, from any loop | Nothing. A file a command changed is caught by the size, modified-time and hash check on the next repeat read |
 
-An invalidation that drops nothing writes no record, so a `Bash` command in a session that has read
-nothing costs no log write.
+An invalidation that drops nothing writes no record, so a `Bash` command never writes one. Earlier
+versions dropped every tracked read after each `Bash` call, which left almost no read to dedupe in
+sessions that run commands often.
 
 ## Settings
 
@@ -139,7 +140,7 @@ a build older than 2.1.308 or not a release.
 | `action` | `dedupe` (answered with a stub), `pass` (let through), `override` (let through because the model asked again after a stub), `invalidate` (dropped tracked reads), `untested_engine`, or `none` (in `off`, whatever the logic decided) |
 | `engine_version` | The Claude Code release (`base`), or the full version when there is no `base`, or `unknown` when it could not be read. |
 | `trigger_values.decision` | What the logic decided: `dedupe`, `pass`, `override`, `invalidate`, or `untested_engine`. In `off` this is what `action` would have been. |
-| `trigger_values.reason` | Why the decision came out as it did: `first_read`, `exact_repeat` (the same request again), `inside_full_read` (a range inside an earlier read of the whole file), `changed` (size, modified time or hash differ, or the file changed during the read), `different_range` (the file was read, but no earlier read covers this range), `not_text` (an image, PDF, notebook, page images or other non-text result), `pdf_pages` (a `pages` read), `error_result` (the tool refused or failed), `token_cap_truncated` (Claude Code cut the read short at its token cap, so it is tracked as partial), `not_in_context` (the original result is not in the conversation, is there as an error, no longer begins with the text the model read, or the conversation could not be read), `plugin_call` (another plugin raised the read), `override_after_stub` (the model asked again after a stub), `stub_not_smaller` (a stub would not have been smaller, in UTF-8 bytes, than the text it replaces, so the read passed), `core_dedup` (Claude Code answered with its own `file_unchanged`), `unreadable` (the file could not be statted, read or hashed, or tracking it failed), `untested_engine` (the build is older than 2.1.308, or is not a release), `compaction`, `clear` (the session ended), `edit` (a file-editing tool ran), or `bash` (a Bash command ran) |
+| `trigger_values.reason` | Why the decision came out as it did: `first_read`, `exact_repeat` (the same request again), `inside_full_read` (a range inside an earlier read of the whole file), `changed` (size, modified time or hash differ, or the file changed during the read), `different_range` (the file was read, but no earlier read covers this range), `not_text` (an image, PDF, notebook, page images or other non-text result), `pdf_pages` (a `pages` read), `error_result` (the tool refused or failed), `token_cap_truncated` (Claude Code cut the read short at its token cap, so it is tracked as partial), `not_in_context` (the original result is not in the conversation, is there as an error, no longer begins with the text the model read, or the conversation could not be read), `plugin_call` (another plugin raised the read), `override_after_stub` (the model asked again after a stub), `stub_not_smaller` (a stub would not have been smaller, in UTF-8 bytes, than the text it replaces, so the read passed), `core_dedup` (Claude Code answered with its own `file_unchanged`), `unreadable` (the file could not be statted, read or hashed, or tracking it failed), `untested_engine` (the build is older than 2.1.308, or is not a release), `compaction`, `clear` (the session ended), `edit` (a file-editing tool ran), or `bash` (a Bash command ran; only logs from before `Bash` stopped dropping reads contain it) |
 | `trigger_values.bytes_saved` | `act` and `ask` only, on a `dedupe`: the net bytes the stub kept out of the context, `gross_bytes - stub_bytes`. Always positive: a stub that would not be smaller is not sent. |
 | `trigger_values.bytes_would_save` | `off` only, on a `dedupe`: the same net figure, for the saving a stub would have made |
 | `trigger_values.gross_bytes` | On a `dedupe` or a `stub_not_smaller` pass: the UTF-8 bytes of the text the model read the first time, line numbers included. For a range inside a full read, the bytes of those lines in the file's own text, which leaves out the line-number prefixes, so it is a lower bound. |
@@ -211,9 +212,10 @@ means fewer stubs until the files are read once more.
   `claude plugin test`, so the tests cannot cover it. In the 2.1.308 Desktop check an `Edit` right
   after a stub was accepted, and so was one after a stub and an override.
 - **Files that change without a tool the plugin watches.** `Write`, `Edit`, `MultiEdit`,
-  `NotebookEdit` and `Bash` drop the tracked reads. A file changed by anything else (an MCP tool, an
-  editor, another process) is caught only by the size and modified-time check and the hash, which
-  run on every candidate repeat.
+  `NotebookEdit` drop the tracked reads. A file changed by anything else (a `Bash` command, an MCP
+  tool, an editor, another process) is caught only by the size and modified-time check and the
+  hash, which run on every candidate repeat. A file a `Bash` command changed and then restored to
+  identical bytes is still stubbed, because its content is what the model already has.
 - **Files over 4 MiB.** A file `$.fs.read` cannot return is not tracked (`unreadable`).
 - **`MultiEdit`.** The 2.1.311 declarations list no `MultiEdit` tool. The plugin still matches it by
   name, which does nothing on that build.
@@ -243,6 +245,9 @@ Every step ran in one user turn, and every record had `mode: active` and `effect
 | L. A 30-line file with a BOM, read twice | Full (31 lines, BOM not shown), then a stub (435/267/168) |
 | M. A 20-line file whose line 5 is 5000 `x`, read twice | Full (21 lines, line 5 not truncated), then a stub (5294/277/5017) |
 
+This table is from a run before `Bash` stopped dropping reads. Steps I and the `invalidate`, `bash`
+records below describe that earlier behavior, not the current one.
+
 Stub byte counts are `gross_bytes`/`stub_bytes`/`bytes_saved`. A `Bash` call that created the K, L
 and M files logged `invalidate`, `bash`, 1 dropped.
 
@@ -266,7 +271,7 @@ The same run also showed:
 - `lines` in the record and the context line counts the trailing empty line (81 for an 80-line
   file), the same as the `Read` tool's own numbering.
 - An `Edit` after a stubbed read is accepted. Claude Code still treats the file as read.
-- `Edit` and `Bash` invalidation work, and `dropped` counts the entries cleared.
+- `Edit` and (at the time) `Bash` invalidation work, and `dropped` counts the entries cleared.
 - Subagent reads are tracked and stubbed apart from the parent's, with the same stub text.
 - All 17 path-specific records carry `path_hash`. The 4 `invalidate` records carry `dropped` and no
   `path_hash`. No record contains a raw path or file contents.
@@ -275,8 +280,8 @@ The same run also showed:
 Note on I and J1: the `Bash` call and the read in step I were sent in one message, as parallel tool
 calls. The read was logged and tracked first, and the `Bash` hook's `invalidate` landed in the same
 second and dropped it (2 entries: the main context's and the subagent's). That is why J1 came back
-full as a `first_read` and not as a full-range repeat. Dropping a read that raced a `Bash` call is
-the fail-safe result. A `Bash` call followed by a separate read logs the `invalidate` first.
+full as a `first_read` and not as a full-range repeat. Dropping a read that raced a `Bash` call was
+the fail-safe result then. Now nothing is dropped, and the hash check at the next read decides.
 
 An earlier live check, at `cba0844`, also passed steps A to J, before the content-match fix.
 
@@ -344,7 +349,7 @@ Not run in this check: steps D, F to J and M, `off` and `act`, and a subagent.
   one user turn, so every stub says "turn 1").
 - Rewind, and whether `$.session.messages()` reflects it.
 - `precompute` install.
-- A file changed on disk by something other than `Edit` or `Bash` in the session.
+- A file changed on disk by something other than `Edit` in the session, and the `Bash` cases without a drop (an unchanged file stubbed after `Bash`, a file a `Bash` command edited passed as `changed`).
 - The content-mismatch path. No step produced a read that was not tracked, so the fail-safe pass for
   mismatched content was not seen live.
 - A line longer than the `Read` tool's own per-line truncation limit (the 5000-character line was

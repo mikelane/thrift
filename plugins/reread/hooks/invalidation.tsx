@@ -3,7 +3,7 @@ import type { EngineInterface } from 'claude-code'
 import type { DecisionReason } from './decision-record'
 import { engineInfo } from './engine-info'
 import { debug } from './engine-log'
-import { contextOf, dropAll, dropContext, dropPaths } from './read-tracking'
+import { contextOf, dropContext, dropPaths } from './read-tracking'
 import { writeRecord } from './record-writer'
 import { endSession, type SessionState } from './session-state'
 
@@ -36,12 +36,12 @@ async function noteDropped($: EngineInterface, state: SessionState, { dropped, r
   await writeRecord($, engine, { decision: 'invalidate', reason, dropped, isSubagent: agentId !== undefined }, sessionId)
 }
 
+// A Bash call drops nothing: the repeat read's size, mtime and hash check catches any file it changed.
 // Runs after the tool, and never throws. A throw would not run the tool again: the engine's `.catch` handler replays a `next` the hook
 // already called (`Caught` in the engine's types). It would only fail the hook, so the failure is logged here, with its cause.
 // SAFETY: every call inside the try catches its own engine failures, so no test reaches this catch.
 export async function noteToolRan($: EngineInterface, state: SessionState, call: ToolCall): Promise<void> {
   try {
-    if (call.tool === 'Bash') return await noteDropped($, state, { dropped: dropAll(state.reads), reason: 'bash', agentId: call.agentId })
     const path = FILE_EDITING_TOOLS.includes(call.tool) ? pathOf(call) : undefined
     if (path === undefined) return
     await noteDropped($, state, { dropped: dropPaths(state.reads, await pathsNamedBy($, path)), reason: 'edit', agentId: call.agentId })
