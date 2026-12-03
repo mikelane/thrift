@@ -18,6 +18,7 @@ export const DECISION_REASONS = [
   'compaction',
   'clear',
   'edit',
+  // No longer written: a Bash call drops no reads. Logs from before that change hold it.
   'bash',
 ] as const
 

@@ -227,48 +227,6 @@ describe('noteToolRan after a file-editing tool', () => {
   })
 })
 
-describe('noteToolRan after Bash', () => {
-  test('It drops every read in every loop', ACT, async ($, on) => {
-    const world = install($, on)
-    putFile(world, '/work/a.ts', SEVEN_LINES)
-    await read($, '/work/a.ts')
-    await read($, '/work/a.ts', { agentId: 'agent-1' })
-    await runTool($, 'Bash', { command: 'ls' })
-    const [main, agent] = [await read($, '/work/a.ts'), await read($, '/work/a.ts', { agentId: 'agent-1' })]
-    expect([isStub(main), isStub(agent)]).toEqual([false, false])
-  })
-
-  test('It records the drop with reason bash and the count', ACT, async ($, on) => {
-    const world = install($, on)
-    putFile(world, '/work/a.ts', SEVEN_LINES)
-    await read($, '/work/a.ts')
-    await runTool($, 'Bash', { command: 'ls' })
-    expect([lastRecord(world).action, triggerValues(world).reason, triggerValues(world).dropped]).toEqual(['invalidate', 'bash', 1])
-  })
-
-  test('It records a Bash from a subagent as is_subagent', ACT, async ($, on) => {
-    const world = install($, on)
-    putFile(world, '/work/a.ts', SEVEN_LINES)
-    await read($, '/work/a.ts')
-    await runTool($, 'Bash', { command: 'ls' }, 'agent-1')
-    expect(triggerValues(world).is_subagent).toBe(true)
-  })
-
-  test('It writes no record when nothing was tracked', ACT, async ($, on) => {
-    const world = install($, on)
-    await runTool($, 'Bash', { command: 'ls' })
-    expect(world.records).toEqual([])
-  })
-
-  test('It records no invalidation as acting in off', { options: { readMode: 'off' } }, async ($, on) => {
-    const world = install($, on)
-    putFile(world, '/work/a.ts', SEVEN_LINES)
-    await read($, '/work/a.ts')
-    await runTool($, 'Bash', { command: 'ls' })
-    expect([lastRecord(world).action, lastRecord(world).mode, triggerValues(world).decision]).toEqual(['none', 'shadow', 'invalidate'])
-  })
-})
-
 describe('noteToolRan after a tool that edits nothing', () => {
   test('It leaves the reads alone after a tool that changes no file', ACT, async ($, on) => {
     const world = install($, on)
