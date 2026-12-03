@@ -6,8 +6,8 @@
 
 REREAD_CHANGED_PASS='.action == "pass" and .trigger_values.reason == "changed"
   and .mode == "active" and .trigger_values.effective_mode == "act"'
-REREAD_ANY_OVERRIDE='.trigger_values.reason == "override_after_stub"'
-REREAD_ANY_STUB='.action == "dedupe"'
+REREAD_OVERRIDE_AFTER_STUB_RECORD='.trigger_values.reason == "override_after_stub"'
+REREAD_DEDUPE_RECORD='.action == "dedupe"'
 
 reread_step_lacks() { ! reread_step_has "$1"; }
 file_ends_with_line() { [[ "$(tail -n 1 -- "$1")" == "$2" ]]; }
@@ -18,7 +18,7 @@ scenario_run() {
   local append_command="$LIVE_RUN/append-line.sh"
   mkdir -p -- "$LIVE_RUN/probe"
   reread_make_long_file "$file"
-  printf '#!/bin/sh\necho %q >> %q\n' "$appended_line" "$file" >"$append_command"
+  printf '#!/usr/bin/env bash\necho %q >> %q\n' "$appended_line" "$file" >"$append_command"
   chmod +x "$append_command"
   reread_prepare act
   REREAD_EXTRA_TOOLS=",Bash($append_command)" reread_start a
@@ -35,8 +35,8 @@ scenario_run() {
   check 'the changed file is a pass/changed in act' 'no active act pass/changed record for the second Read' \
     reread_step_has "$REREAD_CHANGED_PASS"
   check 'no record of the second Read is override_after_stub' 'the second Read was an override_after_stub' \
-    reread_step_lacks "$REREAD_ANY_OVERRIDE"
+    reread_step_lacks "$REREAD_OVERRIDE_AFTER_STUB_RECORD"
   check 'the second Read is not a stub' 'the second Read was answered with a dedupe' \
-    reread_step_lacks "$REREAD_ANY_STUB"
+    reread_step_lacks "$REREAD_DEDUPE_RECORD"
   reread_check_no_refusal a 'the second Read'
 }
