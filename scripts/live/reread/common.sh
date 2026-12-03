@@ -97,6 +97,7 @@ reread_all_records_are_active_ask() {
 }
 
 # The record of a repeat Read answered with a stub in act mode.
+# shellcheck disable=SC2034 # read by the scenarios that source this file
 REREAD_ACT_STUB='.action == "dedupe" and .trigger_values.reason == "exact_repeat"
   and .mode == "active" and .trigger_values.effective_mode == "act"'
 
