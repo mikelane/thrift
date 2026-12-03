@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.7](https://github.com/mikelane/thrift/compare/reread-v1.0.6...reread-v1.0.7) (2026-12-03)
+
+
+### Bug Fixes
+
+* **reread:** return a stub Read result that Claude Code 2.1.335 accepts ([#247](https://github.com/mikelane/thrift/issues/247)) ([11a9e14](https://github.com/mikelane/thrift/commit/11a9e14c0bd0200b3ff36953c9e579797e9c6baf))
+
 ## [1.0.6](https://github.com/mikelane/thrift/compare/reread-v1.0.5...reread-v1.0.6) (2026-12-03)
 
 
