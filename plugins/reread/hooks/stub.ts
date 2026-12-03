@@ -15,7 +15,7 @@ export const stubResult = (filePath: string, note: string): Extract<BuiltinToolR
   file: { filePath, content: note, numLines: 1, startLine: 1, totalLines: 1 },
 })
 
-export const stubContextLine = (filePath: string, turn: number, lines: number): string =>
+export const stubNote = (filePath: string, turn: number, lines: number): string =>
   `reread: ${filePath} is unchanged since you read it at turn ${turn} (same content, ${lines} ${lines === 1 ? 'line' : 'lines'}). ` +
   'Its contents are earlier in this conversation. Read it again only if you need it in full.'
 

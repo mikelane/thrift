@@ -20,7 +20,7 @@ import {
 import { writeRecord } from './record-writer'
 import type { SessionState } from './session-state'
 import { showsLines } from './shown-lines'
-import { lineByteLengths, savingsOf, stubContextLine, stubIsSmaller, stubResult, utf8Bytes } from './stub'
+import { lineByteLengths, savingsOf, stubNote, stubIsSmaller, stubResult, utf8Bytes } from './stub'
 
 export type ReadCall = {
   tool_use_id: string
@@ -167,7 +167,7 @@ async function passUntracked($: EngineInterface, subject: Subject, proceed: Proc
 
 // What a dedupe is recorded as, the same whether the stub was sent (act, ask) or only counted (off).
 async function dedupeEvaluation($: EngineInterface, call: ReadCall, request: ReadRequest, found: Found) {
-  const result = stubResult(call.file_path, stubContextLine(call.file_path, found.tracked.turn, coveredLines(found, request)))
+  const result = stubResult(call.file_path, stubNote(call.file_path, found.tracked.turn, coveredLines(found, request)))
   return {
     result,
     evaluation: {

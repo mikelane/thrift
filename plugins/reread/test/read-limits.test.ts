@@ -6,7 +6,7 @@ import { LARGE_FILE, putFile } from './world-files'
 
 const ACT = { options: { readMode: 'act' } }
 
-// The stub's context line for lines 2 to 40 of LARGE_FILE, read in full at turn 1.
+// The stub's note for lines 2 to 40 of LARGE_FILE, read in full at turn 1.
 const LINES_TO_END =
   'reread: /work/a.ts is unchanged since you read it at turn 1 (same content, 39 lines). Its contents are earlier in this conversation. Read it again only if you need it in full.'
 

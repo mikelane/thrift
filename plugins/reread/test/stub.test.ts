@@ -1,7 +1,7 @@
 import type { BuiltinToolResults } from 'claude-code'
 import { describe, expect, test } from 'claude-code/testing'
 
-import { lineByteLengths, savingsOf, stubContextLine, stubIsSmaller, stubResult, utf8Bytes } from '../hooks/stub'
+import { lineByteLengths, savingsOf, stubNote, stubIsSmaller, stubResult, utf8Bytes } from '../hooks/stub'
 
 describe('utf8Bytes', () => {
   test('It counts one byte for an ASCII character', () => {
@@ -51,15 +51,15 @@ describe('stubResult', () => {
   })
 })
 
-describe('stubContextLine', () => {
+describe('stubNote', () => {
   test('It names the path, the turn and the line count', () => {
-    expect(stubContextLine('/work/a.ts', 4, 120)).toBe(
+    expect(stubNote('/work/a.ts', 4, 120)).toBe(
       'reread: /work/a.ts is unchanged since you read it at turn 4 (same content, 120 lines). Its contents are earlier in this conversation. Read it again only if you need it in full.',
     )
   })
 
   test('It says one line in the singular', () => {
-    expect(stubContextLine('/work/a.ts', 1, 1)).toBe(
+    expect(stubNote('/work/a.ts', 1, 1)).toBe(
       'reread: /work/a.ts is unchanged since you read it at turn 1 (same content, 1 line). Its contents are earlier in this conversation. Read it again only if you need it in full.',
     )
   })
@@ -67,7 +67,7 @@ describe('stubContextLine', () => {
 
 describe('savingsOf', () => {
   test('It takes the gross bytes the caller gives and the bytes of the stub result as JSON', () => {
-    const stub = stubResult('/work/a.ts', stubContextLine('/work/a.ts', 1, 3))
+    const stub = stubResult('/work/a.ts', stubNote('/work/a.ts', 1, 3))
     expect(savingsOf(900, stub)).toEqual({ grossBytes: 900, stubBytes: utf8Bytes(JSON.stringify(stub)) })
   })
 })

@@ -276,7 +276,7 @@ The same run also showed:
 
 - The content-match check tracks LF, CRLF, BOM and 5000-character-line files. All four were stubbed
   on the repeat read, and none fell back to a pass.
-- `lines` in the record and the context line counts the trailing empty line (81 for an 80-line
+- `lines` in the record and the note counts the trailing empty line (81 for an 80-line
   file), the same as the `Read` tool's own numbering.
 - An `Edit` after a stubbed read is accepted. Claude Code still treats the file as read.
 - `Edit` invalidation works, and so did `Bash` invalidation at the time. `dropped` counts the entries

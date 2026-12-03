@@ -29,7 +29,7 @@ export const rewriteBytesKeepingStat = (world: World, path: string, bytes: Uint8
   world.files.set(path, { text: new TextDecoder().decode(bytes), bytes, mtimeMs: file.mtimeMs })
 }
 
-// Seven lines, each far longer than the stub context line, so that a repeat of any one or two of them is still worth a stub.
+// Seven lines, each far longer than the stub note, so that a repeat of any one or two of them is still worth a stub.
 export const SEVEN_LINES = ['one', 'two', 'three', 'four', 'five', 'six', 'seven'].map(name => `${name} ${'x'.repeat(200)}`).join('\n')
 
 // Small enough that a stub would cost more than the contents.
