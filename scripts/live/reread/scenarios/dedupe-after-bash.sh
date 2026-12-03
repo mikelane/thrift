@@ -1,10 +1,8 @@
 #!/usr/bin/env bash
 # #246: reread in act mode answers a repeat Read with a stub that the engine accepts. One session
 # reads a 120-line file, runs a no-op Bash command, and reads the file again. The second Read must not
-# be a tool error ("does not match its output shape"; the screen draws "Read 1 file · 1 failed"), and its decision record is dedupe/exact_repeat.
-
-REREAD_ACT_STUB='.action == "dedupe" and .trigger_values.reason == "exact_repeat"
-  and .mode == "active" and .trigger_values.effective_mode == "act"'
+# be a tool error ("does not match its output shape"; the screen draws "Read 1 file · 1 failed"),
+# and its decision record is dedupe/exact_repeat.
 
 scenario_run() {
   local file="$LIVE_RUN/probe/long.txt"

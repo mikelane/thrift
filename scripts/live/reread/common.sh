@@ -96,6 +96,10 @@ reread_all_records_are_active_ask() {
     "$LIVE_DECISIONS" | grep -qx true
 }
 
+# The record of a repeat Read answered with a stub in act mode.
+REREAD_ACT_STUB='.action == "dedupe" and .trigger_values.reason == "exact_repeat"
+  and .mode == "active" and .trigger_values.effective_mode == "act"'
+
 # reread_pane_lacks <name> <regex>: the screen can be read and has no match.
 reread_pane_lacks() {
   local screen
@@ -112,12 +116,15 @@ REREAD_FAILED_READ='Read 1 file · 1 failed'
 reread_log_lacks() { [[ -f "$(debug_log_of "$1")" ]] && ! log_has "$1" "$2"; }
 
 # reread_check_no_refusal <name> <what>: <what> names the Read ("the second Read"). Checks that the
-# debug log has no shape refusal and the screen shows neither the refusal nor a failed Read.
+# debug log has no shape refusal and the screen shows neither the refusal nor a failed Read. Both
+# look at the whole session, not at one step, so the names say so; <what> is the Read the scenario
+# is about. A blank screen passes the screen check, so the decision-record check of the scenario is
+# what proves the Read ran.
 reread_check_no_refusal() {
   local name=$1 what=$2
-  check "$what is not a tool error" \
-    "the debug log shows the engine refusing the result ($REREAD_SHAPE_REFUSAL)" \
+  check "the debug log has no output-shape refusal in the session ($what included)" \
+    "the debug log shows the engine refusing a result ($REREAD_SHAPE_REFUSAL)" \
     reread_log_lacks "$name" "$REREAD_SHAPE_REFUSAL"
-  check 'the screen shows no failed Read and no shape refusal' 'the pane shows a failed Read' \
+  check 'the screen shows no failed Read and no shape refusal' 'the pane shows a failed Read or a shape refusal' \
     reread_pane_lacks "$name" "$REREAD_SHAPE_REFUSAL|$REREAD_FAILED_READ"
 }
