@@ -110,6 +110,8 @@ test_live_sh_list_prints_each_plugin_and_scenario() {
   assert_out_has 'handoff held-prompt-box'
   assert_out_has 'reread ask-mode-core-steps'
   assert_out_has 'reread dedupe-after-bash'
+  assert_out_has 'reread changed-after-bash'
+  assert_out_has 'reread range-stub'
 }
 
 test_live_sh_exits_2_with_usage_for_fewer_than_two_arguments() {
