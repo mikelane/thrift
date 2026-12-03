@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.6](https://github.com/mikelane/thrift/compare/reread-v1.0.5...reread-v1.0.6) (2026-12-03)
+
+
+### Bug Fixes
+
+* **reread:** stop dropping tracked reads after every Bash call ([#244](https://github.com/mikelane/thrift/issues/244)) ([4f37433](https://github.com/mikelane/thrift/commit/4f37433dd84efeb82b145c77451a7e48549ebab4))
+
 ## [1.0.5](https://github.com/mikelane/thrift/compare/reread-v1.0.4...reread-v1.0.5) (2026-11-27)
 
 
