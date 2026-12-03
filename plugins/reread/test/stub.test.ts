@@ -27,8 +27,6 @@ describe('lineByteLengths', () => {
   })
 })
 
-const ACCEPTED_READ_TYPES = ['text', 'image', 'notebook', 'pdf', 'parts']
-
 describe('stubResult', () => {
   test('It answers with a text Read result that carries the note as its content', () => {
     expect(stubResult('/work/a.ts', 'the note')).toEqual({
@@ -37,16 +35,19 @@ describe('stubResult', () => {
     })
   })
 
-  test('It uses a result type the Read tool accepts, never file_unchanged', () => {
-    expect(ACCEPTED_READ_TYPES).toContain(stubResult('/work/a.ts', 'n').type)
+  test('It does not answer with the file_unchanged type the Read tool refuses', () => {
+    expect(stubResult('/work/a.ts', 'n').type).not.toBe('file_unchanged')
   })
 
-  test('It is typed as the declared Read result, so a type outside the declared set fails tsc', () => {
+  test('It is assignable to the declared Read result type', () => {
+    const accepted: BuiltinToolResults['Read'] = stubResult('/work/a.ts', 'n')
+    expect(accepted.type).toBe('text')
+  })
+
+  test('It keeps file_unchanged out of the declared Read result type, so tsc fails if it is added', () => {
     // @ts-expect-error file_unchanged is not a variant of the Read result the declarations list
     const refused: BuiltinToolResults['Read'] = { type: 'file_unchanged', file: { filePath: '/work/a.ts' } }
     expect(refused.type).toBe('file_unchanged')
-    const accepted: BuiltinToolResults['Read'] = stubResult('/work/a.ts', 'n')
-    expect(accepted.type).toBe('text')
   })
 })
 

@@ -214,8 +214,11 @@ means fewer stubs until the files are read once more.
   prefixes, so a borderline subrange may pass when a stub would just have won.
 - **Read before Edit after a stub.** Claude Code refuses an `Edit` of a file the model has not read.
   Whether a stub counts as having read it is Claude Code's own check, which does not run under
-  `claude plugin test`, so the tests cannot cover it. In the 2.1.308 Desktop check an `Edit` right
-  after a stub was accepted, and so was one after a stub and an override.
+  `claude plugin test`, so the tests cannot cover it. With the `text` stub, an `Edit` right after a
+  stub was accepted and applied to the real file on Claude Code 2.1.335, and so was one after a stub
+  and a further `Read` (`scripts/live/live.sh reread edit-after-stub`). In the 2.1.308 Desktop check,
+  made with the earlier `file_unchanged` stub, an `Edit` right after a stub was accepted, and so was
+  one after a stub and an override.
 - **Files that change without a tool the plugin watches.** `Write`, `Edit`, `MultiEdit` and
   `NotebookEdit` drop the tracked reads. A file changed by anything else (a `Bash` command, an MCP
   tool, an editor, another process) is caught only by the size and modified-time check and the

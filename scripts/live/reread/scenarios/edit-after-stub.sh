@@ -9,18 +9,10 @@ REREAD_STUB_ACT='.action == "dedupe" and .trigger_values.reason == "exact_repeat
   and .mode == "active" and .trigger_values.effective_mode == "act"'
 REREAD_EDIT_REFUSALS='has not been read|does not match its output shape|Read 1 file · 1 failed|String to replace not found'
 
-reread_make_long_file() {
-  local file=$1 number
-  : >"$file"
-  for number in $(seq 1 120); do
-    printf 'line %d of the 120-line file, kept long enough to outweigh a stub\n' "$number" >>"$file"
-  done
-}
-
-# reread_edited_only <file> <old> <new>: the file has 120 lines and the one line changed.
+# reread_edited_only <file> <new>: the file has 120 lines and holds the edited line.
 reread_edited_only() {
   local file=$1 new=$2
-  [[ $(wc -l <"$file") -eq 120 ]] && grep -q "^$new" "$file"
+  [[ $(wc -l <"$file") -eq 120 ]] && grep -qF -- "$new" "$file"
 }
 
 scenario_run() {

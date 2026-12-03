@@ -46,6 +46,16 @@ reread_make_probe_files() {
   done
 }
 
+# reread_make_long_file <path>: a 120-line file, each line long enough that a stub is smaller than
+# the text it replaces.
+reread_make_long_file() {
+  local file=$1 number
+  : >"$file"
+  for number in $(seq 1 120); do
+    printf 'line %d of the 120-line file, kept long enough to outweigh a stub\n' "$number" >>"$file"
+  done
+}
+
 # A turn's end writes one of these debug-log lines. The screen's "✻ ... for 5s" lines cannot count
 # turns here: a session of ten turns scrolls the early ones off a 40-row pane.
 REREAD_TURN_END='\[remote-bridge\] Sent result success'

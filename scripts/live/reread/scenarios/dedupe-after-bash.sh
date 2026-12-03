@@ -12,14 +12,6 @@ REREAD_ACT_STUB='.action == "dedupe" and .trigger_values.reason == "exact_repeat
 # reread_log_lacks <name> <regex>: the debug log can be read and has no match.
 reread_log_lacks() { [[ -f "$(debug_log_of "$1")" ]] && ! log_has "$1" "$2"; }
 
-reread_make_long_file() {
-  local file=$1 number
-  : >"$file"
-  for number in $(seq 1 120); do
-    printf 'line %d of the 120-line file, kept long enough to outweigh a stub\n' "$number" >>"$file"
-  done
-}
-
 scenario_run() {
   local file="$LIVE_RUN/probe/long.txt"
   mkdir -p -- "$LIVE_RUN/probe"
